@@ -16,14 +16,14 @@ const SLOW = 11;
 /** Asks for the size of a cell: fonts differ, and round things shall be round. */
 const ASK = "\x1b[16t";
 
-const folder = process.argv[2] ?? join(process.env.HOME ?? ".", ".gone-ballooning");
+const folder = process.argv[2] ?? join(process.env.HOME ?? ".", ".high-floon");
 mkdirSync(folder, { recursive: true });
 const record = readRecord(folder);
 const game = new Game(record, () => writeRecord(folder, record));
 
 const { stdin, stdout } = process;
 // Another screen, no cursor, no wrapping, the mouse, and whether it is looked at.
-const BEGIN = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?1004h\x1b]2;Gone Ballooning\x07";
+const BEGIN = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?1004h\x1b]2;High Floon\x07";
 const END = "\x1b[?1004l\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[0m\x1b[?1049l";
 
 function leave(): never {

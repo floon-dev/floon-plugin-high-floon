@@ -96,7 +96,7 @@ floon.command("play", async ({ project, pane }) => {
   }
   const at = project ?? now.projects[0]?.id;
   if (!at) throw new Error("Open a project first");
-  const opened = await floon.call("tab.create", { project: at, launch: { type: "run", command: command(), name: "Gone Ballooning" } });
+  const opened = await floon.call("tab.create", { project: at, launch: { type: "run", command: command(), name: "High Floon" } });
   game.pane = opened.pane ?? undefined;
   keep();
   await tell();

@@ -1,18 +1,18 @@
-# Gone Ballooning
+# High Floon
 
-A small game to play in [floon](https://floon.dev) while your agents work. You
+The game of [floon](https://floon.dev), to play while your agents work. You
 fly a hot air balloon, ride the wind, and collect stars. **It pauses by itself
 as soon as an agent needs you**, and says which one and what it asks.
 
 ## Play
 
-Right-click a project or a terminal in floon and choose **Play Gone
-Ballooning**, or press Alt+X and type "play". Best is a key of your own, in
+Right-click a project or a terminal in floon and choose **Play High
+Floon**, or press Alt+X and type "play". Best is a key of your own, in
 floon's `config.toml` (`floon config path` says where):
 
 ```toml
 [keys.plugins]
-"gone-ballooning.play" = "alt+g"
+"high-floon.play" = "alt+g"
 ```
 
 The same key leads back: to the agent that needs you, or to where you were.

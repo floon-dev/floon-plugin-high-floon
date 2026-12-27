@@ -1,5 +1,5 @@
-id = "gone-ballooning"
-name = "Gone Ballooning"
+id = "high-floon"
+name = "High Floon"
 description = "Outrun a storm in a balloon while your agents work. It pauses when one needs you"
 version = "0.1.0"
 protocol = 3
@@ -12,13 +12,13 @@ rights = ["workspace.read", "workspace"]
 
 author = "floon"
 license = "MIT"
-repository = "https://github.com/floon-dev/floon-plugin-gone-ballooning"
+repository = "https://github.com/floon-dev/floon-plugin-high-floon"
 categories = ["agents", "other"]
 icon = "icon.svg"
 
 [[commands]]
 id = "play"
-title = "Play Gone Ballooning"
+title = "Play High Floon"
 menus = ["project", "terminal"]
 
 [[settings]]

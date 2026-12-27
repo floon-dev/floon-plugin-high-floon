@@ -160,7 +160,7 @@ export class Scene {
         if (one.by === "front") this.say("The storm has you! E: espresso", 0xc9b8ff, 1.8);
         break;
       case "boss":
-        this.say(`!!  ${one.name}  !!`, 0xff7b6b, 2.4);
+        this.say(`★  High floon: ${one.name}  ★`, 0xff7b6b, 2.4);
         this.shaking = 0.35;
         break;
       case "boss hit":

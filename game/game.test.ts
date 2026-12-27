@@ -169,7 +169,7 @@ test("a font with tall cells is known, and makes nothing of it taller", () => {
 });
 
 test("the record is kept, and a broken one is begun anew", () => {
-  const folder = mkdtempSync(join(tmpdir(), "ballooning-"));
+  const folder = mkdtempSync(join(tmpdir(), "high-floon-"));
   expect(readRecord(folder).best).toBe(0);
   writeRecord(folder, { ...RECORD, best: 12 });
   expect(readRecord(folder).best).toBe(12);
@@ -239,7 +239,7 @@ function win(game: Game, beaten: boolean, hits = 0): void {
 }
 
 test("arriving opens the next level, and what was reached is there after a restart", () => {
-  const folder = mkdtempSync(join(tmpdir(), "ballooning-"));
+  const folder = mkdtempSync(join(tmpdir(), "high-floon-"));
   const open = () => {
     const record = readRecord(folder);
     return new Game(record, () => writeRecord(folder, record), () => 4);
@@ -339,7 +339,7 @@ test("every level is drawn, by day and by night", () => {
 });
 
 test("a record from before there were levels keeps its stars and its balloon", () => {
-  const folder = mkdtempSync(join(tmpdir(), "ballooning-"));
+  const folder = mkdtempSync(join(tmpdir(), "high-floon-"));
   writeFileSync(join(folder, "record.json"), JSON.stringify({ best: 7267, far: 2100, stars: 130, flights: 9, lessons: 4, balloon: "Sky blue" }));
   expect(readRecord(folder)).toMatchObject({ best: 7267, stars: 130, balloon: "Sky blue", level: 0, levels: {} });
 });

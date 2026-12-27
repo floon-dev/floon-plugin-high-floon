@@ -609,20 +609,20 @@ export class Game {
 
   private drawTitle(canvas: Canvas): void {
     const small = canvas.rows < 24;
-    const lines = ["GONE", "BALL@@NING"];
+    const lines = ["HIGH", "FL@@N"];
     const fits = widthOf(lines.at(-1)!) + 4 < canvas.width && canvas.rows >= 20;
     let y = small ? 3 : Math.max(6, Math.round(canvas.height * 0.12));
     if (fits) {
       for (const line of lines) {
         const x = Math.round((canvas.width - widthOf(line)) / 2);
         const begins = write(canvas, x, y, line, (row) => mix(0xffffff, 0xffe3a8, row / 7), 0x16224a);
-        // The two in the middle of the word have taken off.
+        // The two O of the word have taken off.
         const at = line.indexOf("@@");
         if (at >= 0) this.drawLetters(canvas, begins[at]!, begins[at + 1]!, y);
         y += 10;
       }
     } else {
-      canvas.center(2, "  Gone Ballooning  ", { color: GOLD, back: 0x1b2540, bold: true });
+      canvas.center(2, "  High Floon  ", { color: GOLD, back: 0x1b2540, bold: true });
       y = 4;
     }
     let row = Math.ceil(y / 2) + 1;
