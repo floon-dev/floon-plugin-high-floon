@@ -1,18 +1,18 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Agent, Status } from "../status";
 import { Canvas } from "./canvas";
 import { Game } from "./game";
-import { keysIn, shapeIn, type Key } from "./keys";
+import { keysIn, shapeIn, unfinishedIn, type Key } from "./keys";
 import { LEVELS } from "./levels";
-import { canFly, ENDLESS, owed, readRecord, writeRecord, type Record } from "./record";
+import { canFly, ENDLESS, nothingYet, owed, readProgress, writeProgress, type Progress } from "./record";
 import { UPGRADES } from "./upgrades";
 import { grouped, lastOf, wrap } from "./words";
 
-const RECORD: Record = { best: 0, far: 0, stars: 0, flights: 3, taught: 3, balloon: "Floon", level: 0, levels: {}, upgrades: {} };
+const RECORD: Progress = { ...nothingYet(), taught: 3 };
 const claude: Agent = { pane: "a", name: "Claude", project: "shop", state: "working" };
 
 function status(agents: Agent[], more: Partial<Status> = {}): Status {
@@ -35,10 +35,15 @@ function play(game: Game, seconds: number, taps = true): void {
   }
 }
 
+/** What goes to the terminal. */
+function sent(canvas: Canvas): string {
+  return new TextDecoder().decode(canvas.draw());
+}
+
 function shown(game: Game, columns = 84, rows = 30): string {
   const canvas = new Canvas(columns, rows);
   game.draw(canvas);
-  return canvas.draw().replace(/\x1b\[[\d;?]*[A-Za-z]/g, "");
+  return sent(canvas).replace(/\x1b\[[\d;?]*[A-Za-z]/g, "");
 }
 
 test("it pauses at once when an agent needs the user, and says what for", () => {
@@ -68,7 +73,7 @@ test("back from the agent it counts down and flies on, but not while one waits",
 });
 
 test("an agent that waited before, or on the title, is no reason to stop", () => {
-  const game = new Game({ ...RECORD }, () => {}, () => 4);
+  const game = new Game(structuredClone(RECORD), () => {}, () => 4);
   const asks = status([{ ...claude, state: "waiting" }]);
   game.hear(asks);
   game.key("up");
@@ -122,7 +127,7 @@ test("a flight counts for the record, and its stars open balloons", () => {
   game.flight.score = 1234.5;
   game.flight.over = true;
   game.tick(0.1);
-  expect(record).toMatchObject({ best: 1234, stars: 62, flights: 4, balloon: "Sky blue" });
+  expect(record).toMatchObject({ best: 1234, stars: 62, taught: 4, balloon: "Sky blue" });
   expect(saved).toBeGreaterThan(0);
   // Whoever still taps does not miss it.
   game.key("up");
@@ -144,20 +149,20 @@ test("it draws in every size, also far too small", () => {
 test("only what changed is sent", () => {
   const canvas = new Canvas(10, 4);
   canvas.text(2, 1, "hi");
-  expect(canvas.draw()).toContain("hi");
-  expect(canvas.draw()).toBe("");
+  expect(sent(canvas)).toContain("hi");
+  expect(canvas.draw()).toBeUndefined();
   canvas.set(3, 7, 0xff0000);
-  expect(canvas.draw()).toContain("\x1b[4;4H");
+  expect(sent(canvas)).toContain("\x1b[4;4H");
 });
 
 test("keys, a held mouse button and what is unknown", () => {
   expect(keysIn("\rWsdAe")).toEqual(["take", "up", "down", "right", "left", "boost"]);
   // The arrows do nothing.
   expect(keysIn("\x1b[A\x1b[B\x1b[C\x1b[D")).toEqual([]);
-  expect(keysIn(" ")).toEqual([]);
+  expect(keysIn(" p")).toEqual(["pause"]);
   expect(keysIn("\x1b[<2;10;5M\x1b[<2;10;5m")).toEqual(["right"]);
   expect(keysIn("\x1b[<0;10;5M\x1b[<32;11;5M\x1b[<0;11;5m\x1b[<64;1;1M")).toEqual(["hold", "release"]);
-  expect(keysIn("\x1b")).toEqual(["pause"]);
+  expect(keysIn("\x1b")).toEqual(["back"]);
   expect(keysIn("\x1b[5~\x1b[1;5Pz")).toEqual([]);
 });
 
@@ -170,11 +175,11 @@ test("a font with tall cells is known, and makes nothing of it taller", () => {
 
 test("the record is kept, and a broken one is begun anew", () => {
   const folder = mkdtempSync(join(tmpdir(), "high-floon-"));
-  expect(readRecord(folder).best).toBe(0);
-  writeRecord(folder, { ...RECORD, best: 12 });
-  expect(readRecord(folder).best).toBe(12);
+  expect(readProgress(folder).best).toBe(0);
+  writeProgress(folder, { ...RECORD, best: 12 });
+  expect(readProgress(folder).best).toBe(12);
   writeFileSync(join(folder, "record.json"), "{");
-  expect(readRecord(folder).best).toBe(0);
+  expect(readProgress(folder).best).toBe(0);
 });
 
 test("numbers and long texts", () => {
@@ -221,6 +226,32 @@ test("after a boss it waits for a choice, not for a key pressed by chance", () =
   expect(game.flight.has("magnet")).toBe(1);
 });
 
+test("the pause key stops a flight at any time and lets it go on", () => {
+  const game = started();
+  play(game, 1);
+  expect(shown(game)).toContain("Space pauses");
+  // While rising, too.
+  game.key("up");
+  game.key("pause");
+  expect(game.mode).toBe("pause");
+  expect(shown(game)).toContain("Space flies on");
+  // Held down, it does not go on and off.
+  game.tick(0.5);
+  for (let n = 0; n < 20; n++) {
+    game.key("pause");
+    game.tick(1 / 30);
+  }
+  expect(game.mode).toBe("count");
+  game.tick(0.2);
+  game.key("pause");
+  expect(game.mode).toBe("pause");
+  // Nothing else does.
+  game.tick(0.5);
+  game.key("pause");
+  game.key("back");
+  expect(game.mode).toBe("count");
+});
+
 test("the storm stands still too while it pauses", () => {
   const game = started();
   play(game, 1);
@@ -241,8 +272,8 @@ function win(game: Game, beaten: boolean, hits = 0): void {
 test("arriving opens the next level, and what was reached is there after a restart", () => {
   const folder = mkdtempSync(join(tmpdir(), "high-floon-"));
   const open = () => {
-    const record = readRecord(folder);
-    return new Game(record, () => writeRecord(folder, record), () => 4);
+    const record = readProgress(folder);
+    return new Game(record, () => writeProgress(folder, record), () => 4);
   };
   const game = open();
   game.key("up");
@@ -262,7 +293,7 @@ test("arriving opens the next level, and what was reached is there after a resta
 });
 
 test("gold is without a hit, silver with one, bronze as the boss flew off; and no medal is lost", () => {
-  const medal = (record: Record, beaten: boolean, hits: number) => {
+  const medal = (record: Progress, beaten: boolean, hits: number) => {
     record.level = 0;
     const game = new Game(record, () => {}, () => 4);
     game.key("up");
@@ -282,7 +313,7 @@ test("a boss that was reached can be tried again from there, or the level from i
   const record = structuredClone(RECORD);
   const game = started();
   expect(game.flight.toBoss).toBeGreaterThan(1000);
-  record.boss = 0;
+  record.bosses = [0];
   for (const [key, near] of [["up", true], ["boost", false]] as const) {
     const again = new Game(structuredClone(record), () => {}, () => 4);
     again.key("down");
@@ -311,7 +342,7 @@ test("each level brings an upgrade for all levels, and only once", () => {
 });
 
 test("the overview says where one is, and flies only where one was or is next", () => {
-  const record = { ...structuredClone(RECORD), level: 1, levels: { 0: { medal: 3, best: 4200 } } } as Record;
+  const record = { ...structuredClone(RECORD), level: 1, levels: { 0: { medal: 3, best: 4200 } } } as Progress;
   const game = new Game(record, () => {}, () => 4);
   game.key("down");
   for (const part of ["1 of 12", "2 · San Francache", "Not flown to the end yet"]) expect(shown(game)).toContain(part);
@@ -330,8 +361,8 @@ test("the overview says where one is, and flies only where one was or is next", 
 
 test("every level is drawn, by day and by night", () => {
   for (let level = 0; level <= ENDLESS; level++) {
-    const levels = Object.fromEntries(LEVELS.map((_, n) => [n, { medal: 1, best: 1 }])) as Record["levels"];
-    const upgrades = Object.fromEntries(UPGRADES.map(({ id, most }) => [id, most])) as Record["upgrades"];
+    const levels = Object.fromEntries(LEVELS.map((_, n) => [n, { medal: 1, best: 1 }])) as Progress["levels"];
+    const upgrades = Object.fromEntries(UPGRADES.map(({ id, most }) => [id, most])) as Progress["upgrades"];
     const game = started({ ...RECORD, level, levels, upgrades });
     expect(game.flight.level).toBe(level === ENDLESS ? undefined : level);
     expect(shown(game).length).toBeGreaterThan(400);
@@ -341,5 +372,142 @@ test("every level is drawn, by day and by night", () => {
 test("a record from before there were levels keeps its stars and its balloon", () => {
   const folder = mkdtempSync(join(tmpdir(), "high-floon-"));
   writeFileSync(join(folder, "record.json"), JSON.stringify({ best: 7267, far: 2100, stars: 130, flights: 9, lessons: 4, balloon: "Sky blue" }));
-  expect(readRecord(folder)).toMatchObject({ best: 7267, stars: 130, balloon: "Sky blue", level: 0, levels: {} });
+  expect(readProgress(folder)).toMatchObject({ best: 7267, stars: 130, balloon: "Sky blue", level: 0, levels: {} });
+});
+
+/** What a flight that is under way brought so far. */
+function flown(record: Progress): Game {
+  const game = new Game(record, () => {}, () => 4);
+  game.key("up");
+  game.flight.stars = 7;
+  game.flight.score = 900;
+  return game;
+}
+
+test("who leaves in the middle of a flight keeps its stars, and its best without an end", () => {
+  const record = { ...structuredClone(RECORD), level: ENDLESS };
+  const game = flown(record);
+  game.leave();
+  expect(record).toMatchObject({ stars: 7, best: 900 });
+  // Only once.
+  game.leave();
+  expect(record.stars).toBe(7);
+});
+
+test("what came of a level stays as it was, however long one looks at it", () => {
+  const record = structuredClone(RECORD);
+  const game = flown(record);
+  win(game, true);
+  const { score, stars } = game.flight;
+  play(game, 6, false);
+  expect(game.mode).toBe("won");
+  expect([game.flight.score, game.flight.stars, record.stars]).toEqual([score, stars, 7]);
+  expect(shown(game)).toContain(`${grouped(score)} points`);
+});
+
+test("a pause made by hand stays, whatever an agent does", () => {
+  const game = started();
+  game.key("pause");
+  game.hear(status([{ ...claude, state: "waiting" }]));
+  expect(shown(game)).toContain("Claude needs you");
+  game.hear(status([claude], { left: 1 }));
+  game.hear(status([claude], { left: 1, back: 1 }));
+  expect(game.mode).toBe("pause");
+});
+
+test("a mouse button held through the countdown rises after it", () => {
+  const game = started();
+  game.key("pause");
+  game.tick(0.5);
+  game.key("hold");
+  expect(game.mode).toBe("count");
+  for (let n = 0; n < 400 && game.mode === "count"; n++) game.tick(0.02);
+  game.tick(0.3);
+  game.tick(0.05);
+  expect(game.flight.burning).toBe(true);
+});
+
+test("what was pressed right before a pause is not thrown after it", () => {
+  const game = started();
+  const { sandbags } = game.flight;
+  game.key("left");
+  game.key("pause");
+  game.tick(0.5);
+  game.key("up");
+  play(game, 4);
+  expect(game.flight.sandbags).toBe(sandbags);
+});
+
+test("each level remembers that its boss was reached", () => {
+  const record = { ...structuredClone(RECORD), levels: { 0: { medal: 1, best: 5 } }, bosses: [0, 1], level: 0 } as Progress;
+  const game = new Game(record, () => {}, () => 4);
+  game.key("down");
+  for (const part of ["Bronze", "W flies from there"]) expect(shown(game)).toContain(part);
+  game.key("right");
+  expect(shown(game)).toContain("W flies from there");
+});
+
+test("the texts of agents can not steer the terminal, and wide signs keep their place", () => {
+  const canvas = new Canvas(20, 3);
+  canvas.text(0, 0, "a\x1b[2J\x07b");
+  canvas.text(0, 1, "日本x");
+  const drawn = sent(canvas);
+  expect(drawn).not.toContain("\x1b[2J");
+  expect(drawn).not.toContain("\x07");
+  // Each at its place, whatever the terminal takes a wide one for.
+  for (const part of ["\x1b[2;1H日", "\x1b[2;3H本", "\x1b[2;5Hx"]) expect(drawn).toContain(part);
+  // Half of one has no room at the edge.
+  canvas.text(19, 2, "日");
+  expect(sent(canvas)).not.toContain("日");
+});
+
+test("half of a sequence waits for its end", () => {
+  expect([unfinishedIn("w\x1b[<0;10"), unfinishedIn("w\x1b[<0;10;5M"), unfinishedIn("\x1b")]).toEqual([7, 0, 0]);
+});
+
+test("nonsense in the file is left out, and a file that cannot be read is put aside", () => {
+  const folder = mkdtempSync(join(tmpdir(), "high-floon-"));
+  const file = join(folder, "record.json");
+  writeFileSync(file, JSON.stringify({ best: "much", stars: -4, balloon: 7, level: 99, levels: { localhost: { medal: 3, best: 8 }, atlantis: { medal: 2 }, parse: { medal: 9 } }, bosses: ["san-francache", "tokio", 3.5], upgrades: { magnet: 500, wings: 2 } }));
+  const read = readProgress(folder);
+  expect(read).toMatchObject({ best: 0, stars: 0, balloon: "Floon", level: 0, levels: { 0: { medal: 3, best: 8 } }, bosses: [1] });
+  expect(read.upgrades).toEqual({ magnet: UPGRADES.find(({ id }) => id === "magnet")!.most });
+  writeFileSync(file, '{"best": 12');
+  readProgress(folder);
+  expect(readFileSync(`${file}.broken`, "utf8")).toBe('{"best": 12');
+});
+
+test("what was reached is kept by the names of the levels", () => {
+  const folder = mkdtempSync(join(tmpdir(), "high-floon-"));
+  const record: Progress = { ...structuredClone(RECORD), level: 1, levels: { 0: { medal: 2, best: 10 } }, bosses: [1] };
+  writeProgress(folder, record);
+  expect(JSON.parse(readFileSync(join(folder, "record.json"), "utf8"))).toMatchObject({ level: "san-francache", levels: { localhost: { medal: 2 } }, bosses: ["san-francache"] });
+  expect(readProgress(folder)).toEqual(record);
+});
+
+test("a progress that can not be kept is said, and nothing breaks", () => {
+  const game = new Game({ ...structuredClone(RECORD) }, () => { throw new Error("disk full"); }, () => 4);
+  game.key("up");
+  win(game, true);
+  play(game, 2, false);
+  expect(shown(game)).toContain("could not be saved");
+});
+
+test("a window made too small pauses the flight, and says so", () => {
+  const game = started();
+  game.resize({ columns: 40, rows: 10 });
+  expect(game.mode).toBe("pause");
+  // To draw changes nothing.
+  const other = started();
+  expect(shown(other, 40, 10)).toContain("too small");
+  expect(other.mode).toBe("fly");
+});
+
+test("nobody looks at the title: it rests at once, and wakes up with the look", () => {
+  const game = new Game(structuredClone(RECORD), () => {}, () => 4);
+  expect(game.rests).toBe(false);
+  game.key("away");
+  expect(game.rests).toBe(true);
+  game.key("here");
+  expect(game.rests).toBe(false);
 });

@@ -38,17 +38,43 @@ export function within(value: number, size: number): number {
 /** A round thing, with light around it. */
 export function disc(canvas: Canvas, x: number, y: number, size: number, color: Color, part: number, halo: number): void {
   const far = size * halo;
+  const { shape } = canvas;
   for (let dy = -Math.ceil(far); dy <= far; dy++) {
-    for (let dx = -Math.ceil(far * canvas.shape); dx <= far * canvas.shape; dx++) {
-      const at = Math.hypot(dx / canvas.shape, dy);
+    for (let dx = -Math.ceil(far * shape); dx <= far * shape; dx++) {
+      // `Math.hypot` takes several times as long.
+      const at = Math.sqrt((dx / shape) ** 2 + dy * dy);
       if (at <= size) canvas.set(Math.round(x + dx), Math.round(y + dy), color, part);
       else if (at < far) canvas.set(Math.round(x + dx), Math.round(y + dy), color, part * 0.22 * (1 - (at - size) / (far - size)));
     }
   }
 }
 
-/** A cloud: flat below, round above. */
-export function puffs(canvas: Canvas, x: number, y: number, wide: number, tall: number, color: (dx: number, dy: number, edge: boolean) => Color, part: number): void {
+/** A cloud of a size, from its left and upper end on. */
+interface Cloud {
+  left: number;
+  top: number;
+  columns: number;
+  rows: number;
+  /** For each pixel: beside it, in it, or at its upper edge. */
+  cells: Uint8Array;
+}
+const IN = 1;
+const EDGE = 2;
+/** Each cloud drifts by for many pictures. */
+const clouds = new Map<string, Cloud>();
+const MOST = 60;
+
+function cloudOf(wide: number, tall: number): Cloud {
+  const key = `${wide} ${tall}`;
+  let cloud = clouds.get(key);
+  if (!cloud) {
+    if (clouds.size >= MOST) clouds.clear();
+    clouds.set(key, (cloud = shapeCloud(wide, tall)));
+  }
+  return cloud;
+}
+
+function shapeCloud(wide: number, tall: number): Cloud {
   const inside = (dx: number, dy: number) => {
     if (dy > tall * 0.55) return false;
     const across = dx / wide;
@@ -58,9 +84,26 @@ export function puffs(canvas: Canvas, x: number, y: number, wide: number, tall: 
       Math.hypot((across - 0.18) / 0.46, (dy + tall * 0.5) / (tall * 0.85)) < 1
     );
   };
-  for (let dy = -Math.ceil(tall * 1.5); dy <= tall; dy++) {
-    for (let dx = -Math.ceil(wide); dx <= wide; dx++) {
-      if (inside(dx, dy)) canvas.set(Math.round(x + dx), Math.round(y + dy), color(dx / wide, dy / tall, !inside(dx, dy - 1)), part);
+  const [left, top] = [-Math.ceil(wide), -Math.ceil(tall * 1.5)];
+  const [columns, rows] = [Math.floor(wide) - left + 1, Math.floor(tall) - top + 1];
+  const cells = new Uint8Array(columns * rows);
+  for (let row = 0, at = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++, at++) {
+      if (inside(left + column, top + row)) cells[at] = inside(left + column, top + row - 1) ? IN : EDGE;
+    }
+  }
+  return { left, top, columns, rows, cells };
+}
+
+/** A cloud: flat below, round above. */
+export function puffs(canvas: Canvas, x: number, y: number, wide: number, tall: number, color: (dx: number, dy: number, edge: boolean) => Color, part: number): void {
+  const { left, top, columns, rows, cells } = cloudOf(wide, tall);
+  for (let row = 0, at = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++, at++) {
+      if (cells[at] === 0) continue;
+      const dx = left + column;
+      const dy = top + row;
+      canvas.set(Math.round(x + dx), Math.round(y + dy), color(dx / wide, dy / tall, cells[at] === EDGE), part);
     }
   }
 }

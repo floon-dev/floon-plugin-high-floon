@@ -1,9 +1,9 @@
 // The airships at the end of each level: how they move and what they fire.
 
 import { clamp, SKY, type Hazard } from "./course";
-import { STEP } from "./flight";
 import { LEVELS, type Attack, type Level } from "./levels";
 import { between, type Random } from "./random";
+import { STEP } from "./time";
 
 export interface Boss {
   /** What it is, and how it looks. */
@@ -14,8 +14,9 @@ export interface Boss {
   most: number;
   /** How large it is: 1, or more for one that grows. */
   size: number;
-  /** Seconds since it came. */
+  /** Seconds since it came, and when it leaves by itself. */
   age: number;
+  until: number;
   /** Seconds since it was beaten, or since it gave up. */
   beaten?: number;
   leaves?: boolean;
@@ -38,6 +39,8 @@ export const BOSS = { x: 17, y: 6.5 };
 const AHEAD = 58;
 /** It leaves by itself after this long: nobody has to be stuck with one. */
 export const STAYS = 36;
+/** One that came back stays at least this long. */
+const AGAIN = 20;
 /** How fast its shots come nearer. */
 const SHOT = 35;
 /** How long it glows before it fires. */
@@ -48,7 +51,7 @@ export function bossOf({ boss }: Level, region: number, x: number): Boss {
   // Where the levels come again and again, it is stronger each time.
   const most = boss.hp + 10 * roundOf(region);
   return {
-    is: boss, x: x + 150, y: 40, hp: most, most, size: 1, age: 0, loads: 2.8, fired: 0,
+    is: boss, x: x + 150, y: 40, hp: most, most, size: 1, age: 0, until: STAYS, loads: 2.8, fired: 0,
     attack: boss.attacks[0]!, gap: 38, struck: 0,
   };
 }
@@ -75,6 +78,7 @@ export function moveBoss(boss: Boss, flight: { x: number; y: number; speed: numb
       // Not dead yet: with half its strength it is back.
       if (boss.beaten > 1.2) {
         boss.returned = true;
+        boss.until = Math.max(boss.until, boss.age + AGAIN);
         boss.beaten = undefined;
         boss.hp = Math.ceil(boss.most / 2);
         boss.loads = 1.2;
@@ -85,7 +89,7 @@ export function moveBoss(boss: Boss, flight: { x: number; y: number; speed: numb
     boss.y -= boss.leaves ? -14 * STEP : boss.beaten * 16 * STEP;
     return [];
   }
-  if (boss.age > STAYS) {
+  if (boss.age > boss.until) {
     boss.beaten = 0;
     boss.leaves = true;
     return [];

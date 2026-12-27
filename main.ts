@@ -1,11 +1,12 @@
 // The plugin: it opens the game in a tab, and tells it what the agents do.
 // The game is in `game/`.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { floon, panesOf, type AgentKind, type PaneId, type Workspace } from "floon";
 
+import { fieldsOf, readJson, writeJson } from "./files";
+import { isPlaying } from "./playing";
 import { writeStatus, type Agent } from "./status";
 
 const NAMES: Record<AgentKind, string> = {
@@ -15,18 +16,21 @@ const STATES = { working: "working", needs_input: "waiting", idle: "idle" } as c
 
 /** Kept in a file, as the plugin rests while nobody plays. */
 interface Game {
-  /** The terminal it runs in. */
+  /** The terminal it runs in, and when it was opened. */
   pane?: PaneId;
+  opened: number;
   /** Where the user came from. */
   from?: PaneId;
   left: number;
   back: number;
 }
 const FILE = join(floon.data, "game.json");
-const game: Game = { left: 0, back: 0, ...(existsSync(FILE) ? (JSON.parse(readFileSync(FILE, "utf8")) as Game) : {}) };
+const game: Game = { left: 0, back: 0, opened: 0, ...(fieldsOf(readJson(FILE)) as Partial<Game>) };
+/** So long the game may take to begin, in milliseconds. */
+const BEGINS = 10_000;
 
 function keep(): void {
-  writeFileSync(FILE, JSON.stringify(game));
+  writeJson(FILE, game);
 }
 
 async function workspace(): Promise<Workspace> {
@@ -35,6 +39,11 @@ async function workspace(): Promise<Workspace> {
 
 function isThere(pane: PaneId | undefined, { projects }: Workspace): pane is PaneId {
   return pane !== undefined && projects.some((project) => panesOf(project).some(({ id }) => id === pane));
+}
+
+/** Whether somebody plays: the game runs in its terminal, or is about to. */
+function plays(now: Workspace): boolean {
+  return isThere(game.pane, now) && (isPlaying(floon.data) || Date.now() - game.opened < BEGINS);
 }
 
 async function agents(): Promise<Agent[]> {
@@ -54,7 +63,7 @@ async function agents(): Promise<Agent[]> {
 
 /** Tells the game how things are, if somebody plays. */
 async function tell(): Promise<void> {
-  if (!isThere(game.pane, await workspace())) return;
+  if (!plays(await workspace())) return;
   const settings = await floon.settings();
   writeStatus(floon.data, {
     agents: await agents(), left: game.left, back: game.back, pauseWhenDone: settings["pause-when-done"] === true,
@@ -65,7 +74,7 @@ floon.on("workspace.activity", tell);
 
 // It rests when it says nothing for a while, and would hear of no agent.
 setInterval(async () => {
-  if (isThere(game.pane, await workspace())) await floon.marks([]);
+  if (plays(await workspace())) await floon.marks([]);
 }, 10_000);
 
 /** What starts the game, with each word in quotes for any shell. */
@@ -78,17 +87,19 @@ function command(): string {
 // or else to where the user came from.
 floon.command("play", async ({ project, pane }) => {
   const now = await workspace();
-  if (pane && pane === game.pane) {
+  const running = plays(now);
+  if (running && pane && pane === game.pane) {
+    const waiting = (await agents()).find((one) => one.state === "waiting");
+    const to = waiting?.pane ?? game.from;
+    // It goes on where there is nowhere to go.
+    if (!isThere(to, now)) return "No agent needs you";
     game.left += 1;
     keep();
     await tell();
-    const waiting = (await agents()).find((one) => one.state === "waiting");
-    const to = waiting?.pane ?? game.from;
-    if (!isThere(to, now)) return "No agent needs you";
     return { show: { pane: to } };
   }
   game.from = pane ?? undefined;
-  if (isThere(game.pane, now)) {
+  if (running && game.pane) {
     game.back += 1;
     keep();
     await tell();
@@ -98,6 +109,7 @@ floon.command("play", async ({ project, pane }) => {
   if (!at) throw new Error("Open a project first");
   const opened = await floon.call("tab.create", { project: at, launch: { type: "run", command: command(), name: "High Floon" } });
   game.pane = opened.pane ?? undefined;
+  game.opened = Date.now();
   keep();
   await tell();
   return game.pane ? { show: { pane: game.pane } } : undefined;

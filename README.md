@@ -26,7 +26,7 @@ The same key leads back: to the agent that needs you, or to where you were.
 | **D** or a right click | Fire a flare ahead |
 | **A** | Throw a sandbag: it blows up what is below ahead, and lifts you |
 | **E** or a middle click | Drink an espresso: fast for a moment, and nothing harms you |
-| **P** or Esc | Pause |
+| **Space** | Pause, and fly on |
 | **Q** | Leave, from the title, a pause or the results |
 
 - **Twelve levels,** from Localhost to Prod on Friday, each a little harder

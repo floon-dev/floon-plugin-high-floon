@@ -3,12 +3,14 @@
 
 import { BOSS, bossOf, moveBoss, type Boss } from "./boss";
 import {
-  clamp, Course, DOWN, HIGHEST, SIZE, SKY, UP,
+  clamp, Course, DOWN, HIGHEST, SKY, UP,
   type Gift, type Hazard, type Moment, type Start,
 } from "./course";
-import { BIRDS, BUGS, PLANES, swings } from "./creatures";
+import { BIRDS, BUGS, PLANES } from "./creatures";
+import { distance, heightOf, isHitBy, isIn, isUnder } from "./hits";
 import { levelAt, LEVELS, type Level } from "./levels";
 import { seeded, type Random } from "./random";
+import { STEP } from "./time";
 import { offer, type Upgrade, type UpgradeId } from "./upgrades";
 
 export interface Controls {
@@ -54,9 +56,6 @@ export type Happened =
   | { what: "record" }
   | { what: "over" };
 
-/** The smallest step of time, in seconds. */
-export const STEP = 1 / 60;
-
 const LIFT = 118;
 const WEIGHT = 52;
 const VENT = 46;
@@ -65,19 +64,15 @@ export const LIVES = 3;
 export const BAGS = 3;
 export const CUPS = 3;
 /** How long an espresso and a ring make it faster, in seconds. */
-export const BOOST = 1.7;
+const BOOST = 1.7;
 const GUST = 1.1;
 /** How long the jet stream carries, in seconds. */
 export const JET = 5;
 const SAFE_AFTER_HIT = 2.1;
-/** How long a storm gathers before it strikes, and how long it strikes. */
-export const STORM = { every: 2.1, warns: 0.8, strikes: 0.28 };
-/** How long before the balloon is there a bolt shows, and strikes. */
-export const BOLT = { warns: 1.5, strikes: 0.5 };
 /** Seconds between two flares, and how far they fly. */
 const RELOAD = 0.2;
 const RANGE = 74;
-const FLARE_SPEED = 105;
+export const FLARE_SPEED = 105;
 /** How far the blast of a sandbag reaches. */
 const BLAST = 9.5;
 /** Seconds in which the next one has to follow, for a chain. */
@@ -146,8 +141,7 @@ export class Flight {
   /** Close calls and hits in a row, and seconds until the row ends. */
   chain = 0;
   chained = 0;
-  region: number;
-  /** The boss of a level is gone: it is done. */
+  /** The boss of a level is gone: it is done, and nothing counts any more. */
   won = false;
   boss: Boss | undefined;
   /** To choose from; it flies on once one is taken. */
@@ -156,7 +150,8 @@ export class Flight {
   /** Seconds until the shield is back; 0 and it is there, if there is one. */
   shield = 0;
   /** For what came of the flight. */
-  readonly told = { jets: 0, wind: 0, downed: 0, bosses: 0, chain: 0, hits: 0, by: undefined as HitBy | undefined, with: undefined as string | undefined };
+  readonly told = { downed: 0, bosses: 0, chain: 0, hits: 0, by: undefined as HitBy | undefined, with: undefined as string | undefined };
+  private beaten = false;
   private outside = 0;
   private closest = 0;
   private reload = 0;
@@ -174,7 +169,6 @@ export class Flight {
     this.upgrades = { ...upgrades };
     this.course = new Course(seeded(seed), start);
     this.random = seeded(seed + 77);
-    this.region = this.course.region;
     this.x = this.course.from;
     this.speed = this.course.pace(this.x);
     this.front = this.x - 58;
@@ -182,6 +176,10 @@ export class Flight {
     this.sandbags = this.mostBags;
     this.cups = this.mostCups - 1;
     this.course.reach(this.x + 400, this.x - 100);
+  }
+
+  get region(): number {
+    return this.course.region;
   }
 
   get place(): Level {
@@ -275,7 +273,7 @@ export class Flight {
     this.speed += (wanted - this.speed) * Math.min(1, STEP * (this.boost > 0 ? 8 : 3.5));
     const before = this.x;
     this.x += this.speed * STEP;
-    this.score += (this.x - before) * 0.5 * this.times;
+    this.gain((this.x - before) * 0.5);
     if (before === course.from) this.events.push({ what: "place", name: placeOf(this.region) });
     for (const { moment, from } of course.streams) {
       if (moment && before < from - 40 && this.x >= from - 40) this.events.push({ what: "moment", moment });
@@ -285,13 +283,11 @@ export class Flight {
       this.events.push({ what: "record" });
     }
   }
-  private beaten = false;
 
   private ride(): void {
     const stream = this.course.streamAt(this.x);
     this.riding = stream !== undefined && Math.abs(this.y - stream.y) < stream.half + 1.5;
     if (this.riding) {
-      this.told.wind += STEP;
       // Not again for every little slip out of it.
       if (this.time - this.wasRiding > 1.6) this.events.push({ what: "wind" });
       this.wasRiding = this.time;
@@ -315,7 +311,6 @@ export class Flight {
     // Not while a boss is there: it would be left behind.
     if (this.flow >= 1 && !this.boss) {
       this.jet = JET;
-      this.told.jets += 1;
       this.events.push({ what: "jet" });
     } else if (this.times > before) {
       this.events.push({ what: "faster", times: this.times });
@@ -336,7 +331,7 @@ export class Flight {
       if (ring.taken || ring.x > this.x + 2 || ring.x < this.x - 5 || Math.abs(ring.y - (this.y - 1.5)) > 7.5) continue;
       ring.taken = true;
       this.gust = GUST;
-      this.score += 20 * this.times;
+      this.gain(20);
       if (this.jet === 0) this.flow = Math.min(0.999, this.flow + 0.05);
       this.events.push({ what: "ring", x: ring.x, y: ring.y });
     }
@@ -344,9 +339,8 @@ export class Flight {
     for (const star of course.stars) {
       if (star.taken || star.x > this.x + 26 || Math.hypot(star.x - this.x, star.y - (this.y - 1.5)) > reach) continue;
       star.taken = true;
-      this.stars += star.big ? 5 : 1;
-      const points = (star.big ? 50 : 10) * this.times;
-      this.score += points;
+      if (!this.won) this.stars += star.big ? 5 : 1;
+      const points = this.gain(star.big ? 50 : 10);
       if (this.jet === 0) this.flow = Math.min(1, this.flow + (star.big ? 0.05 : 0.008));
       this.events.push({ what: "star", x: star.x, y: star.y, points, big: star.big });
     }
@@ -373,7 +367,7 @@ export class Flight {
       for (const one of this.course.hazards) if (!one.done && !one.thrown && one.x > this.x && one.x < this.x + 110 && (one.kind === "bug" || one.kind === "goose" || one.kind === "shot")) this.down(one, { x: 20, y: 45 });
       got = "duck";
     } else {
-      this.score += 100 * this.times;
+      this.gain(100);
     }
     if (gift.from) this.flow = this.jet > 0 ? 1 : Math.min(0.999, this.flow + 0.15);
     this.events.push({ what: "gift", x: gift.x, y: gift.y, from: gift.from, got });
@@ -455,19 +449,25 @@ export class Flight {
   /** One is out of the way: points, and it goes on with the chain. */
   private down(one: Hazard, push: { x: number; y: number }): void {
     one.thrown = { x: this.speed + push.x, y: push.y };
-    this.told.downed += 1;
+    if (!this.won) this.told.downed += 1;
     // What a boss fires counts for little: it would be endless points.
     const chain = one.kind === "shot" ? this.chain : this.link();
     const worth = { shot: 5, goose: 20, bug: 30, plane: 80, turbine: 60, storm: 60, rain: 60, bolt: 0 }[one.kind];
-    const points = worth * this.times * Math.max(1, chain);
-    this.score += points;
+    const points = this.gain(worth * Math.max(1, chain));
     this.events.push({ what: "smash", x: one.x, y: heightOf(one, this.time), points, chain, kind: one.kind });
+  }
+
+  /** Counts `points` as often as the wind is full; says how many that were. */
+  private gain(points: number): number {
+    const all = points * this.times;
+    if (!this.won) this.score += all;
+    return all;
   }
 
   private link(): number {
     this.chain = Math.min(9, this.chain + 1);
     this.chained = CHAIN;
-    this.told.chain = Math.max(this.told.chain, this.chain);
+    if (!this.won) this.told.chain = Math.max(this.told.chain, this.chain);
     return this.chain;
   }
 
@@ -491,8 +491,7 @@ export class Flight {
         if (one.near < 3.3 && one.kind !== "shot" && this.safe === 0 && !this.isRushing && this.time - this.closest > 0.3) {
           this.closest = this.time;
           const chain = this.link();
-          const points = 25 * this.times * chain;
-          this.score += points;
+          const points = this.gain(25 * chain);
           this.flow = Math.min(0.999, this.flow + 0.03);
           this.events.push({ what: "close", x: this.x, y: this.y, points, chain });
         }
@@ -627,7 +626,6 @@ export class Flight {
       this.events.push({ what: "won" });
       return;
     }
-    this.region += 1;
     course.goOn(this.x);
     this.events.push({ what: "place", name: placeOf(this.region) });
     if (!won) return;
@@ -680,83 +678,5 @@ export class Flight {
   get isLow(): boolean {
     const ahead = Math.max(this.course.ground(this.x), this.course.ground(this.x + this.speed * 0.3));
     return this.speedUp < 0 && this.y - DOWN - ahead < 5;
-  }
-}
-
-/** How a storm is at `time`: it gathers, then strikes. */
-export function stormAt(phase: number, time: number): "calm" | "gathers" | "strikes" {
-  const at = (time + phase) % STORM.every;
-  if (at < STORM.strikes) return "strikes";
-  return at > STORM.every - STORM.warns ? "gathers" : "calm";
-}
-
-/** How a bolt is, by how soon the balloon is there. */
-export function boltAt(one: Hazard, { x, speed }: { x: number; speed: number }): "calm" | "gathers" | "strikes" {
-  const soon = (one.x - x) / speed;
-  if (soon < BOLT.strikes) return soon > -0.25 ? "strikes" : "calm";
-  return soon < BOLT.warns ? "gathers" : "calm";
-}
-
-/** The height of a bird, which swings up and down. */
-export function heightOf(one: Hazard, time: number): number {
-  return one.kind === "goose" && !one.thrown ? one.y + swings(BIRDS[one.is].way, time, one.phase) * one.swing : one.y;
-}
-
-function isUnder(one: Hazard, { x, y }: { x: number; y: number }): boolean {
-  return !one.thrown && Math.abs(one.x - x) < SIZE.rain.x - 1 && y < one.y;
-}
-
-function isIn(boss: Boss, { x, y }: { x: number; y: number }): boolean {
-  return Math.hypot((x - boss.x) / BOSS.x / boss.size, (y - boss.y) / BOSS.y / boss.size) < 1;
-}
-
-/** Whether a flare meets it: a little sooner than it looks, for the player. */
-function isHitBy(one: Hazard, flare: { x: number; y: number }, time: number): boolean {
-  if (one.kind === "storm" || one.kind === "rain" || one.kind === "bolt") return false;
-  const size = one.kind === "turbine" ? 3 : one.kind === "plane" ? 3.4 : one.kind === "shot" ? 2.6 : 3.6;
-  return Math.hypot((one.x - flare.x) * 0.8, heightOf(one, time) - flare.y) < size;
-}
-
-/** What is left between it and the balloon; none or less, and they touch. */
-function distance(one: Hazard, { x, y }: { x: number; y: number }, time: number, speed: number): number {
-  // The envelope and the basket, both a little smaller than they look.
-  const envelope = { x, y: y - 0.6, size: UP - 0.7 };
-  const basket = { x, y: y - DOWN + 1.6, size: 1.1 };
-  const parts = [envelope, basket];
-  switch (one.kind) {
-    case "goose":
-    case "bug":
-    case "shot": {
-      const at = heightOf(one, time);
-      return Math.min(...parts.map((part) => Math.hypot(one.x - part.x, at - part.y) - part.size - SIZE[one.kind] + 0.4));
-    }
-    case "turbine": {
-      const blades = parts.map((part) => Math.hypot(one.x - part.x, one.y - part.y) - part.size - SIZE.blades + 1);
-      const pole = y - DOWN < one.y ? Math.abs(one.x - x) - 2 : 99;
-      return Math.min(...blades, pole);
-    }
-    case "plane": {
-      // Its banner is behind it, thin and long.
-      const length = 9 + one.text.length;
-      const beside = Math.max(0, one.x - x, x - (one.x + length));
-      return Math.min(...parts.map((part) => Math.hypot(beside, one.y - part.y) - part.size - 1.3));
-    }
-    case "bolt": {
-      if (boltAt(one, { x, speed }) !== "strikes") return 99;
-      const beside = Math.max(0, Math.abs(one.x - x) - 1.5);
-      const apart = Math.max(one.from - (y + UP - 0.7), y - DOWN + 0.7 - one.to, 0);
-      return Math.hypot(beside, apart) - 0.1;
-    }
-    case "storm":
-    case "rain": {
-      const size = SIZE[one.kind];
-      const cloud = parts.map((part) => {
-        const across = (part.x - one.x) / (size.x + part.size - 0.8);
-        const up = (part.y - one.y) / (size.y + part.size - 0.8);
-        return (Math.hypot(across, up) - 1) * size.y;
-      });
-      const struck = one.kind === "storm" && stormAt(one.phase, time) === "strikes" && y < one.y;
-      return Math.min(...cloud, struck ? Math.abs(one.x - x) - 3.6 : 99);
-    }
   }
 }

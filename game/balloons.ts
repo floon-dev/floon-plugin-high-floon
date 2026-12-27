@@ -61,6 +61,14 @@ export const BALLOONS: readonly Balloon[] = [
   },
 ];
 
+/** Those that so many stars open, and the next one. */
+export function openAt(stars: number): Balloon[] {
+  return BALLOONS.filter((one) => one.stars <= stars);
+}
+export function nextAt(stars: number): Balloon | undefined {
+  return BALLOONS.find((one) => one.stars > stars);
+}
+
 interface Pose {
   /** Pixels for each metre. */
   scale: number;

@@ -84,12 +84,12 @@ export interface Peak {
 
 export const SIZE = { goose: 2.1, storm: { x: 8.5, y: 4 }, rain: { x: 8, y: 3.6 }, blades: 6.5, plane: 2.4, bug: 2, shot: 1.3 };
 /** How fast a bug follows up and down. */
-export function turnOf(x: number): number {
+function turnOf(x: number): number {
   return 5 + 6 * hardness(x) + Math.min(4, x / 4000);
 }
 
 /** From 0 at the start towards 1: how hard it is after `x` metres. */
-export function hardness(x: number): number {
+function hardness(x: number): number {
   return 1 - Math.exp(-Math.max(0, x - 350) / 2600);
 }
 
@@ -106,8 +106,8 @@ const SPECIAL = 850;
 /** How much faster it goes through a canyon. */
 const RUSH = 1.28;
 const ROCK = 130;
-/** From how far ahead on a new region shows, as what was seen stays. */
-const BORDER = 85;
+/** From how far ahead on a new region shows: farther than one sees, in the widest window too. */
+const BORDER = 215;
 
 export interface Start {
   /** Only this level; without it, one after the other, without an end. */
@@ -181,7 +181,8 @@ export class Course {
   reach(x: number, past: number): void {
     while (this.made < x) this.extend();
     while (this.streams[0] && this.streams[0].to < past) this.streams.shift();
-    this.hazards = this.hazards.filter((one) => one.x > past - (one.kind === "plane" ? 60 : 0));
+    // Those hit fly along for a while, and are gone once they fell.
+    this.hazards = this.hazards.filter((one) => one.x > past - (one.kind === "plane" ? 60 : 0) && !(one.thrown && one.y < -20));
     this.stars = this.stars.filter((one) => one.x > past && !one.taken);
     this.gifts = this.gifts.filter((one) => one.x > past && !one.taken);
     this.rings = this.rings.filter((one) => one.x > past);

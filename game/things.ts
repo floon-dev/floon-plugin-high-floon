@@ -4,9 +4,10 @@
 import { drawBalloon } from "./balloons";
 import { BIRDS, BUGS, PLANES } from "./creatures";
 import { BOSS, LOADS, seen, STAYS, type Boss } from "./boss";
-import { mix, shade, type Canvas, type Color } from "./canvas";
+import { mix, shade, type Color } from "./canvas";
 import { clamp, DOWN, SIZE, SKY, UP, type Gift, type Hazard, type Ring } from "./course";
-import { boltAt, FRONT, heightOf, stormAt, STORM, type Bag } from "./flight";
+import { FLARE_SPEED, FRONT, type Bag } from "./flight";
+import { boltAt, heightOf, STORM, stormAt } from "./hits";
 import type { Light } from "./light";
 import { chance, disc, puffs, sprite, within, type View } from "./view";
 
@@ -133,7 +134,7 @@ export function drawHazard(view: View, one: Hazard): void {
   }
 }
 
-export function drawBolt({ canvas, flight, time }: View, one: Hazard, x: number, top: number, bottom: number): void {
+function drawBolt({ canvas, flight, time }: View, one: Hazard, x: number, top: number, bottom: number): void {
   let at = x;
   const kind = Math.floor((flight.time + ("phase" in one ? one.phase : 0)) / STORM.every);
   for (let row = Math.max(0, top); row <= bottom; row++) {
@@ -147,7 +148,7 @@ export function drawBolt({ canvas, flight, time }: View, one: Hazard, x: number,
   }
 }
 
-export function drawPlane({ canvas, time, flight }: View, one: Hazard & { kind: "plane" }, x: number, y: number): void {
+function drawPlane({ canvas, time, flight }: View, one: Hazard & { kind: "plane" }, x: number, y: number): void {
   // Known before it is seen.
   if (x > canvas.width - 2) {
     const near = one.x < flight.x + 185;
@@ -278,7 +279,7 @@ export function drawFront({ canvas, flight, near: along, scale, across, time }: 
 }
 
 export function drawFlare({ canvas, near, y: up, flight }: View, x: number, y: number): void {
-  const at = { x: near(x, flight.speed + 105), y: up(y) };
+  const at = { x: near(x, flight.speed + FLARE_SPEED), y: up(y) };
   for (let n = 9; n > 0; n--) canvas.set(at.x - n, at.y, n > 5 ? 0xff7a2e : 0xffb84a, 1 - n / 11);
   for (const [dx, dy, color] of [[0, 0, 0xffffff], [1, 0, 0xffffff], [0, -1, 0xffd66b], [0, 1, 0xffd66b], [2, 0, 0xffd66b]] as const) canvas.set(at.x + dx, at.y + dy, color);
 }
@@ -308,7 +309,7 @@ export function drawBoss(view: View, boss: Boss): void {
   const part = seen(boss);
   if (x - wide > canvas.width) return;
   const [first, second] = boss.is.paint;
-  const halves = boss.is.attacks[0] === "fan";
+  const { halves } = boss.is;
   const falls = boss.beaten !== undefined && !boss.leaves;
   const dark = 1 - light.night * 0.25;
   // Fins at its end.

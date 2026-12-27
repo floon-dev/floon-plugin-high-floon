@@ -2,8 +2,9 @@
 // They see late, aim a little off and tap a key, as people do.
 
 import { DOWN, UP } from "./course";
-import { Flight, STEP, type Controls, type Setup } from "./flight";
+import { Flight, type Controls, type Setup } from "./flight";
 import { between, seeded } from "./random";
+import { STEP } from "./time";
 
 export interface Pilot {
   /** Seconds until what they see reaches the finger. */
@@ -28,6 +29,8 @@ export class Autopilot {
   private error = 0;
   private until = 0;
   private change = 0;
+  /** When it can fire or throw again. */
+  private ready = 0;
 
   constructor(seed: number, private readonly pilot: Pilot) {
     this.random = seeded(seed + 1);
@@ -67,7 +70,6 @@ export class Autopilot {
     if (fire || drop) this.ready = flight.time + 0.22 + late * 0.5;
     return { fire, drop };
   }
-  private ready = 0;
 }
 
 /** Flies until it is over, or for `most` seconds. */

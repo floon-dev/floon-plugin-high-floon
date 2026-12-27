@@ -13,13 +13,15 @@ export type Trick = "grows" | "fades" | "returns" | "counts";
 export type Weather = "none" | "drizzle" | "snow" | "petals" | "sand" | "embers" | "fireflies" | "leaves";
 
 export interface Level {
+  /** Its name in the file with what was reached: it never changes. */
+  id: string;
   name: string;
   /** Below the name. */
   says: string;
   /** How long it is, in metres; then comes the boss. */
   long: number;
   moment: Moment;
-  /** What is in the way; what is named twice comes twice as often. */
+  /** What is in the way; what is named twice comes more often, but never twice in a row. */
   dangers: readonly Kind[];
   /** In its second half too. */
   later: readonly Kind[];
@@ -33,6 +35,8 @@ export interface Level {
     says: string;
     gone: string;
     paint: readonly [Color, Color];
+    /** Its colors are side by side, not one above the other. */
+    halves?: boolean;
     /** How many flares it takes. */
     hp: number;
     /** How long it waits between its shots: less than 1 for faster. */
@@ -58,7 +62,7 @@ export interface Level {
 
 export const LEVELS: readonly Level[] = [
   {
-    name: "Localhost", says: "There is no place like 127.0.0.1", long: 2200, crowd: 0.86, moment: "formation",
+    id: "localhost", name: "Localhost", says: "There is no place like 127.0.0.1", long: 2200, crowd: 0.86, moment: "formation",
     dangers: ["goose", "goose", "peak"], later: ["bug", "crossing"],
     boss: { name: "LEGACY CODE", attacks: ["aimed"], says: "Nobody knows why I work", gone: "Nobody dared to touch it", paint: [0x8c8f7a, 0x5f6152], hp: 9, waits: 0.95 },
     moods: ["morning", "noon"],
@@ -69,9 +73,9 @@ export const LEVELS: readonly Level[] = [
     signs: ["localhost:3000", "Beware of the cow", "Home, 127.0.0.1"],
   },
   {
-    name: "San Francache", says: "Two hard things: naming, and this fog", long: 2400, crowd: 1.1, moment: "rings",
+    id: "san-francache", name: "San Francache", says: "Two hard things: naming, and this fog", long: 2400, crowd: 1.1, moment: "rings",
     dangers: ["goose", "peak", "bug"], later: ["flock", "crossing"],
-    boss: { name: "BURN RATE", attacks: ["fan"], says: "We are pre-revenue!", gone: "It pivoted", paint: [0xf07a3c, 0x5b3a8a], hp: 11, waits: 1.05 },
+    boss: { name: "BURN RATE", halves: true, attacks: ["fan"], says: "We are pre-revenue!", gone: "It pivoted", paint: [0xf07a3c, 0x5b3a8a], hp: 11, waits: 1.05 },
     moods: ["fog", "noon"],
     land: { far: 0x9fb6c4, hills: 0x8fa27a, ground: 0x6d7f4e, grass: 0xc2c56b },
     peaks: "mountain", skyline: { far: ["bridge"], near: ["spire", "blocks", "blocks"], blocks: true },
@@ -80,7 +84,7 @@ export const LEVELS: readonly Level[] = [
     signs: ["Cache me outside", "Free kombucha", "Unicorn crossing"],
   },
   {
-    name: "Parse", says: "Unexpected token: baguette", long: 2550, crowd: 0.8, moment: "formation",
+    id: "parse", name: "Parse", says: "Unexpected token: baguette", long: 2550, crowd: 0.8, moment: "formation",
     dangers: ["goose", "flock", "bug", "peak"], later: ["plane", "storm"],
     boss: { name: "SYNTAX ERROR", attacks: ["wall", "wall", "aimed"], says: "You forgot a ;", gone: "It was a missing bracket", paint: [0x3a5fb8, 0xe04a4a], hp: 13, waits: 1.05 },
     moods: ["noon", "evening"],
@@ -91,7 +95,7 @@ export const LEVELS: readonly Level[] = [
     signs: ["Café: Java only", "Rue de la Regex", "Vim: no exit"],
   },
   {
-    name: "Gitza", says: "First commit: 2560 BC", long: 2650, crowd: 0.8, moment: "bugs",
+    id: "gitza", name: "Gitza", says: "First commit: 2560 BC", long: 2650, crowd: 0.8, moment: "bugs",
     dangers: ["goose", "peak", "peak", "bug", "storm"], later: ["bugs", "plane"],
     boss: { name: "TECH DEBT", attacks: ["bugs"], trick: "grows", says: "I grow while you wait", gone: "Added to the backlog", paint: [0xd9a441, 0x7a4b1e], hp: 15, waits: 0.9 },
     moods: ["haze", "evening"],
@@ -102,7 +106,7 @@ export const LEVELS: readonly Level[] = [
     signs: ["Undocumented since 2560 BC", "Do not rebase", "Here be camelCase"],
   },
   {
-    name: "Port 8080", says: "Already in use", long: 2800, crowd: 0.93, moment: "lightning",
+    id: "port-8080", name: "Port 8080", says: "Already in use", long: 2800, crowd: 0.93, moment: "lightning",
     dangers: ["goose", "goose", "turbine", "storm", "bug"], later: ["rain", "plane", "flock"],
     boss: { name: "PORT IN USE", attacks: ["rain"], says: "I was here first", gone: "kill -9 would have helped", paint: [0x2f7f9e, 0xe8e2d0], hp: 17, waits: 1.35 },
     moods: ["noon", "storm", "evening"],
@@ -113,9 +117,9 @@ export const LEVELS: readonly Level[] = [
     signs: ["Port 443: closed", "No phishing", "Dock 8080 taken"],
   },
   {
-    name: "Merge Canyon", says: "Both sides changed the same rock", long: 2900, crowd: 0.74, moment: "canyon",
+    id: "merge-canyon", name: "Merge Canyon", says: "Both sides changed the same rock", long: 2900, crowd: 0.74, moment: "canyon",
     dangers: ["peak", "peak", "goose", "bug", "crossing"], later: ["bugs", "rain", "turbine"],
-    boss: { name: "MERGE CONFLICT", attacks: ["fan", "fan", "aimed"], says: "<<<<<<< HEAD", gone: "Someone force-pushed", paint: [0xd8504a, 0x3f9e58], hp: 19, waits: 0.76 },
+    boss: { name: "MERGE CONFLICT", halves: true, attacks: ["fan", "fan", "aimed"], says: "<<<<<<< HEAD", gone: "Someone force-pushed", paint: [0xd8504a, 0x3f9e58], hp: 19, waits: 0.76 },
     moods: ["evening", "canyon", "dusk"],
     land: { far: 0xc98a78, hills: 0xb9603f, ground: 0x9a4a2c, grass: 0xe08a52 },
     peaks: "mesa", skyline: { far: ["mesa"], near: ["mesa", "archrock", "mesa"] },
@@ -124,7 +128,7 @@ export const LEVELS: readonly Level[] = [
     signs: ["=======", "Ours ← → Theirs", "Last chance to stash"],
   },
   {
-    name: "New Fork", says: "4,012 commits behind, still ahead", long: 3050, crowd: 0.88, moment: "bugs",
+    id: "new-fork", name: "New Fork", says: "4,012 commits behind, still ahead", long: 3050, crowd: 0.88, moment: "bugs",
     dangers: ["peak", "peak", "goose", "plane", "bug"], later: ["turbine", "bugs", "flock"],
     boss: { name: "SCOPE CREEP", attacks: ["wall", "aimed"], trick: "grows", says: "Just one more tiny thing", gone: "Moved to phase two", paint: [0x5aa85e, 0x24543a], hp: 22, waits: 0.66 },
     moods: ["evening", "dusk", "night"],
@@ -135,7 +139,7 @@ export const LEVELS: readonly Level[] = [
     signs: ["Wall St. of text", "Hot dogs, hotfixes", "Times Square(n²)"],
   },
   {
-    name: "LANdon", says: "503: London Bridge is down", long: 3200, crowd: 0.7, moment: "lightning",
+    id: "landon", name: "LANdon", says: "503: London Bridge is down", long: 3200, crowd: 0.7, moment: "lightning",
     dangers: ["rain", "rain", "goose", "storm", "peak"], later: ["plane", "crossing", "bugs"],
     boss: { name: "THE OUTAGE", attacks: ["rain", "rain", "bugs"], says: "It's always DNS", gone: "Fixed by itself. Scary", paint: [0x4c5568, 0xe2574c], hp: 25, waits: 0.68 },
     moods: ["storm", "fog", "dusk"],
@@ -146,7 +150,7 @@ export const LEVELS: readonly Level[] = [
     signs: ["Mind the memory gap", "Queue here (FIFO)", "Tea: 418"],
   },
   {
-    name: "Tokio", says: "Everything here is async", long: 3300, crowd: 1.28, moment: "rings",
+    id: "tokio", name: "Tokio", says: "Everything here is async", long: 3300, crowd: 1.28, moment: "rings",
     dangers: ["goose", "peak", "bugs", "turbine", "plane"], later: ["flock", "storm", "crossing"],
     boss: { name: "DEADLOCK", attacks: ["wall", "fan", "bugs"], says: "After you. No, after you", gone: "It still waits for you", paint: [0xd23a6a, 0x2b2350], hp: 27, waits: 0.6 },
     moods: ["sakura", "dusk", "night"],
@@ -157,7 +161,7 @@ export const LEVELS: readonly Level[] = [
     signs: ["Tokio::spawn", "Sushi, no mutex", "Please await here"],
   },
   {
-    name: "Null Island", says: "0° N, 0° E. Every bug ends here", long: 3450, crowd: 0.9, moment: "formation",
+    id: "null-island", name: "Null Island", says: "0° N, 0° E. Every bug ends here", long: 3450, crowd: 0.9, moment: "formation",
     dangers: ["goose", "flock", "rain", "bugs", "peak"], later: ["storm", "plane", "crossing"],
     boss: { name: "NULL POINTER", attacks: ["aimed", "aimed", "fan"], trick: "fades", says: "You can't see me", gone: "undefined is not a boss", paint: [0x7f5fd0, 0x2a1d58], hp: 29, waits: 0.54 },
     moods: ["tropic", "evening", "night"],
@@ -168,7 +172,7 @@ export const LEVELS: readonly Level[] = [
     signs: ["Welcome, undefined", "Beach: null", "NaN metres to go"],
   },
   {
-    name: "Frozen Backlog", says: "Tickets from before the ice age", long: 3600, crowd: 1.2, moment: "canyon",
+    id: "frozen-backlog", name: "Frozen Backlog", says: "Tickets from before the ice age", long: 3600, crowd: 1.2, moment: "canyon",
     dangers: ["peak", "goose", "storm", "turbine", "bugs"], later: ["flock", "rain", "plane"],
     boss: { name: "ZOMBIE PROCESS", attacks: ["bugs", "aimed", "bugs", "rain"], trick: "returns", says: "kill -9 only tickles", gone: "Still in the process list", paint: [0x6fb7a0, 0x2f4a52], hp: 24, waits: 0.49 },
     moods: ["ice", "dusk", "north"],
@@ -179,7 +183,7 @@ export const LEVELS: readonly Level[] = [
     signs: ["Ticket #4, still open", "Works as designed", "Code freeze"],
   },
   {
-    name: "Prod on Friday", says: "17:58. What could go wrong?", long: 3750, crowd: 1.22, moment: "bugs",
+    id: "prod-on-friday", name: "Prod on Friday", says: "17:58. What could go wrong?", long: 3750, crowd: 1.22, moment: "bugs",
     dangers: ["peak", "bugs", "storm", "turbine", "plane"], later: ["flock", "crossing", "storm", "bugs"],
     boss: { name: "THE DEADLINE", attacks: ["aimed", "fan", "rain", "wall", "bugs"], trick: "counts", says: "I was yesterday", gone: "It was moved to Monday", paint: [0x3b3f55, 0xe0b23c], hp: 37, waits: 0.4 },
     moods: ["dusk", "fire", "fire", "morning"],

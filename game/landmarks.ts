@@ -3,6 +3,7 @@
 // a place in it, so that it is as sharp in every size.
 
 import { mix, shade, type Canvas, type Color } from "./canvas";
+import { chance } from "./view";
 
 export type Landmark =
   | "windmill" | "barn" | "church" | "bridge" | "spire" | "blocks" | "eiffel" | "arc" | "pyramid" | "sphinx" | "palms"
@@ -26,11 +27,8 @@ interface Shape {
   half: number;
   tall: number;
   paint: Paint;
-}
-
-function chance(n: number, kind: number): number {
-  const mixed = Math.sin(n * 127.1 + kind * 311.7) * 43758.5453;
-  return mixed - Math.floor(mixed);
+  /** It changes with the time: always, or only its lights at night. */
+  moves?: "always" | "at night";
 }
 
 /** Windows in rows: which are lit is always the same. */
@@ -60,7 +58,7 @@ function mountain(across: number, up: number, foot: number): boolean {
 
 const SHAPES: { readonly [name in Landmark]: Shape } = {
   windmill: {
-    half: 7, tall: 16,
+    half: 7, tall: 16, moves: "always",
     paint: (x, up, n, night, time) => {
       const [dx, dy] = [x * 7, up * 16 - 10.5];
       const far = Math.hypot(dx, dy);
@@ -113,7 +111,7 @@ const SHAPES: { readonly [name in Landmark]: Shape } = {
       return windows((x + 1) * 7.5, up * 9, n * 9 + at, night, wall, shade(wall, 0.74));
     },
   },
-  eiffel: { half: 9, tall: 31, paint: (x, up, _, night, time) => lattice(x, up, [0x8a6a4c, 0x7b5d43], night, time) },
+  eiffel: { half: 9, tall: 31, moves: "at night", paint: (x, up, _, night, time) => lattice(x, up, [0x8a6a4c, 0x7b5d43], night, time) },
   arc: {
     half: 6, tall: 10,
     paint: (x, up) => {
@@ -165,7 +163,7 @@ const SHAPES: { readonly [name in Landmark]: Shape } = {
     },
   },
   lighthouse: {
-    half: 5, tall: 22,
+    half: 5, tall: 22, moves: "always",
     paint: (x, up, n, night, time) => {
       if (up < 0.14) return Math.abs(x) < 1 - up * 3.5 ? 0x6f7a80 : undefined;
       if (up < 0.8) return Math.abs(x) < 0.44 - up * 0.2 ? (Math.floor(up * 8.5) % 2 === 0 ? 0xd8433f : 0xf7f3ea) : undefined;
@@ -246,7 +244,7 @@ const SHAPES: { readonly [name in Landmark]: Shape } = {
     },
   },
   wheel: {
-    half: 11, tall: 23,
+    half: 11, tall: 23, moves: "always",
     paint: (x, up, _, night, time) => {
       const [dx, dy] = [x * 11, up * 23 - 12];
       const far = Math.hypot(dx, dy);
@@ -279,7 +277,7 @@ const SHAPES: { readonly [name in Landmark]: Shape } = {
       return up > snow ? (x > 0.03 ? 0xdde6f6 : 0xffffff) : mix(0x6f82b0, 0x8e9cc4, up);
     },
   },
-  tokyotower: { half: 7, tall: 30, paint: (x, up, _, night, time) => lattice(x, up, [0xf0503c, 0xf7f0e6], night, time) },
+  tokyotower: { half: 7, tall: 30, moves: "at night", paint: (x, up, _, night, time) => lattice(x, up, [0xf0503c, 0xf7f0e6], night, time) },
   pagoda: {
     half: 7, tall: 20,
     paint: (x, up, _, night) => {
@@ -302,8 +300,8 @@ const SHAPES: { readonly [name in Landmark]: Shape } = {
     },
   },
   volcano: {
-    half: 30, tall: 23,
-    paint: (x, up, n, night, time) => {
+    half: 30, tall: 23, moves: "always",
+    paint: (x, up, n, _, time) => {
       if (up > 0.8) {
         const drift = (up - 0.8) * 1.6;
         const puff = Math.sin(up * 40 - time * 2 + n) * 0.03;
@@ -338,7 +336,7 @@ const SHAPES: { readonly [name in Landmark]: Shape } = {
     },
   },
   rack: {
-    half: 5, tall: 23,
+    half: 5, tall: 23, moves: "always",
     paint: (x, up, n, _, time) => {
       const tall = 0.6 + 0.38 * chance(n, 8);
       if (up > tall) return undefined;
@@ -353,7 +351,7 @@ const SHAPES: { readonly [name in Landmark]: Shape } = {
     },
   },
   burning: {
-    half: 7, tall: 26,
+    half: 7, tall: 26, moves: "always",
     paint: (x, up, n, night, time) => {
       const rack = SHAPES.rack.paint(x * 1.5, up * 1.35, n, night, time);
       const flame = 0.62 + 0.2 * chance(Math.floor(x * 9), 4) + 0.1 * Math.sin(time * 9 + x * 12);
@@ -367,26 +365,65 @@ export function sizeOf(name: Landmark): { half: number; tall: number } {
   return SHAPES[name];
 }
 
+/** Those that look the same for as long as the light is the same. */
+export const STILL = (Object.keys(SHAPES) as Landmark[]).filter((name) => !SHAPES[name].moves);
+
 /** Draws one with its foot at a pixel; `dip` says how the light changes a color. */
 export function drawLandmark(
   canvas: Canvas, name: Landmark, x: number, foot: number, scale: number, n: number,
   { night, time, dip }: { night: number; time: number; dip: (color: Color) => Color },
 ): void {
-  const { half, tall, paint } = SHAPES[name];
+  const { half, tall } = SHAPES[name];
   const wide = Math.round(half * scale * canvas.shape);
   const high = Math.round(tall * scale);
   if (x + wide < 0 || x - wide >= canvas.width) return;
-  // The same few colors again and again.
-  const dipped = new Map<Color, Color>();
+  const { colors, cells } = paintedOf(name, wide, high, n, night, time);
+  const shown = colors.map((color) => (color >= LIT ? mix(dip(color - LIT), color - LIT, 0.8) : dip(color)));
   for (let dx = Math.max(-wide, -x); dx <= Math.min(wide, canvas.width - 1 - x); dx++) {
-    for (let dy = 0; dy < high; dy++) {
-      const color = paint(dx / (wide + 0.5), (dy + 0.5) / high, n, night, time);
-      if (color === undefined) continue;
-      let shown = dipped.get(color);
-      if (shown === undefined) dipped.set(color, (shown = color >= LIT ? mix(dip(color - LIT), color - LIT, 0.8) : dip(color)));
-      canvas.set(x + dx, foot - dy, shown);
+    for (let dy = 0, at = (dx + wide) * high; dy < high; dy++, at++) {
+      const cell = cells[at]!;
+      if (cell > 0) canvas.set(x + dx, foot - dy, shown[cell - 1]!);
     }
   }
+}
+
+/** One in a size: which of its `colors` each pixel has, counted from 1, column by column. */
+interface Painted {
+  colors: Color[];
+  cells: Uint16Array;
+}
+/** Those that stand still are the same in each picture. */
+const painted = new Map<string, Painted>();
+const MOST = 60;
+/** How dark it is when lights go on: in between, nothing changes. */
+const DUSKS = [0.1, 0.2, 0.3, 0.4] as const;
+
+function paintedOf(name: Landmark, wide: number, high: number, n: number, night: number, time: number): Painted {
+  const { moves } = SHAPES[name];
+  const dusk = DUSKS.filter((one) => night > one).length;
+  if (moves === "always" || (moves && dusk === DUSKS.length)) return paintOne(name, wide, high, n, night, time);
+  const key = `${name} ${wide} ${high} ${n} ${dusk}`;
+  let one = painted.get(key);
+  if (!one) {
+    if (painted.size >= MOST) painted.clear();
+    painted.set(key, (one = paintOne(name, wide, high, n, night, time)));
+  }
+  return one;
+}
+
+export function paintOne(name: Landmark, wide: number, high: number, n: number, night: number, time: number): Painted {
+  const { paint } = SHAPES[name];
+  const colors: Color[] = [];
+  const cells = new Uint16Array((2 * wide + 1) * high);
+  for (let dx = -wide, at = 0; dx <= wide; dx++) {
+    for (let dy = 0; dy < high; dy++, at++) {
+      const color = paint(dx / (wide + 0.5), (dy + 0.5) / high, n, night, time);
+      if (color === undefined) continue;
+      const known = colors.indexOf(color);
+      cells[at] = known < 0 ? colors.push(color) : known + 1;
+    }
+  }
+  return { colors, cells };
 }
 
 // Small things on the ground, as pictures: a sign for each pixel.

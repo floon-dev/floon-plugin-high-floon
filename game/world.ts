@@ -69,12 +69,12 @@ export class World {
       }
       if (this.seen.size > 200) this.seen.clear();
     }
-    const rows = Array.from({ length: canvas.height }, (_, y) => mix(color, light.low, haze(1 - (canvas.height - y) / canvas.height)));
+    const rows = Uint32Array.from({ length: canvas.height }, (_, y) => mix(color, light.low, haze(1 - (canvas.height - y) / canvas.height)));
     const edge = mix(rows[Math.floor(canvas.height * 0.8)]!, 0xffffff, (far ? 0.3 : 0.12) * (1 - 0.65 * light.night));
     for (let x = 0; x < canvas.width; x++) {
       const spot = px + x;
       const top = Math.max(0, canvas.height - 1 - Math.round(height(spot / across) * scale));
-      for (let y = top; y < canvas.height; y++) canvas.set(x, y, rows[y]!);
+      canvas.fill(x, top, rows);
       canvas.set(x, top, flat && !far ? mix(edge, 0xffffff, 0.25) : edge);
       if (!far && !flat && light.night > 0.5 && chance(spot, 7) < 0.06) canvas.set(x, top + 2 + Math.floor(chance(spot, 8) * 4), 0xffd98a, light.night * 0.8);
     }
@@ -164,7 +164,7 @@ function drawBlocks({ canvas, light, from, across, scale }: View, color: Color):
     const tall = 14 + 13 * chance(n, 71) ** 2;
     const top = canvas.height - Math.round(tall * scale);
     const wall = shade(color, 0.92 + 0.14 * chance(n, 72));
-    for (let y = top; y < canvas.height; y++) canvas.set(x, y, wall);
+    canvas.column(x, top, canvas.height, wall);
     const column = within(px + x, wide);
     if (light.night < 0.35 || column % 2 === 0) continue;
     for (let y = top + 1 + (n % 2); y < canvas.height - 6; y += 2) if (chance(n * 17 + column * 5 + y, 73) < 0.3) canvas.set(x, y, 0xffcf80, light.night * 0.75);
@@ -213,7 +213,7 @@ function drawGround(view: View): void {
   const dip = (color: Color) => mix(color, light.tint, light.dip);
   const make = (level: Level) => {
     const soil = dip(level.land.ground);
-    return { level, grass: dip(level.land.grass), soil, rows: Array.from({ length: height }, (_, row) => shade(soil, 1.12 - Math.max(0, row / height - 0.55) * 1.1)) };
+    return { level, grass: dip(level.land.grass), soil, rows: Uint32Array.from({ length: height }, (_, row) => shade(soil, 1.12 - Math.max(0, row / height - 0.55) * 1.1)) };
   };
   let paint = make(course.levelOf(from));
   for (let x = 0; x < canvas.width; x++) {
@@ -228,7 +228,7 @@ function drawGround(view: View): void {
     if (peak) {
       drawPeak(view, peak, { x, top, column: Math.round((metre - peak.x) * across), soil, grass }, dip);
     } else {
-      for (let row = top; row < height; row++) canvas.set(x, row, rows[row]!);
+      canvas.fill(x, top, rows);
       if (level.water) {
         // Foam on the waves, and their glitter.
         const wave = chance(Math.floor(spot / 3) + Math.floor(time * 2.4) * 7, 14);

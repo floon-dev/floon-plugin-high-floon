@@ -1,10 +1,10 @@
 // What the terminal sends for keys and the mouse, as the game's keys.
 
-export type Key = "up" | "down" | "left" | "right" | "boost" | "take" | "hold" | "release" | "pause" | "quit" | "leave" | "away" | "here" | "1" | "2" | "3";
+export type Key = "up" | "down" | "left" | "right" | "boost" | "take" | "hold" | "release" | "pause" | "back" | "quit" | "leave" | "away" | "here" | "1" | "2" | "3";
 
 const KEYS: Record<string, Key> = {
   w: "up", a: "left", s: "down", d: "right", e: "boost",
-  "\r": "take", 1: "1", 2: "2", 3: "3", p: "pause", "\x1b": "pause", q: "quit", "\x03": "leave",
+  "\r": "take", 1: "1", 2: "2", 3: "3", " ": "pause", "\x1b": "back", q: "quit", "\x03": "leave",
   "\x1b[I": "here", "\x1b[O": "away",
 };
 /** The mouse's buttons: the left one rises as long as it is held. */
@@ -18,6 +18,14 @@ export function shapeIn(read: string): number | undefined {
   const said = /\x1b\[6;(\d+);(\d+)t/.exec(read);
   const [high, wide] = [Number(said?.[1]), Number(said?.[2])];
   return high > 0 && wide > 0 ? Math.min(1.6, Math.max(0.7, high / 2 / wide)) : undefined;
+}
+
+/**
+ * What was read ends in the middle of a sequence: this much of it belongs to
+ * what comes next. Escape alone is the key.
+ */
+export function unfinishedIn(read: string): number {
+  return /\x1b(?:\[[<\d;?]*|O)$/.exec(read)?.[0].length ?? 0;
 }
 
 /** The keys in what was read; what is unknown is left out. */

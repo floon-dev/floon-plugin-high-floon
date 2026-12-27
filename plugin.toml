@@ -20,6 +20,8 @@ icon = "icon.svg"
 id = "play"
 title = "Play High Floon"
 menus = ["project", "terminal"]
+# A game is for the user.
+agents = false
 
 [[settings]]
 id = "pause-when-done"

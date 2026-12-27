@@ -2,12 +2,13 @@ import { expect, test } from "bun:test";
 
 import { Course, DOWN, HIGHEST, speedAt, UP, type Hazard } from "./course";
 import { bossOf } from "./boss";
-import { BAGS, CUPS, Flight, FRONT, LIVES, STEP } from "./flight";
+import { BAGS, CUPS, Flight, FRONT, LIVES } from "./flight";
 import { swings } from "./creatures";
 import { FALLS, LEVELS } from "./levels";
 import { fly, PILOTS } from "./pilots";
 import { seeded } from "./random";
 import { offer, type UpgradeId } from "./upgrades";
+import { STEP } from "./time";
 
 function run(flight: Flight, seconds: number, controls = { burn: false, vent: false }): void {
   for (let time = 0; time < seconds; time += STEP) flight.step(controls);
