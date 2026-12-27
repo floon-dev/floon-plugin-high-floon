@@ -1,0 +1,232 @@
+// A picture for a terminal: two pixels in each cell, one above the other,
+// and text over them. Only what changed since the last picture is sent.
+
+/** Red, green and blue, 0xRRGGBB. */
+export type Color = number;
+
+export function mix(a: Color, b: Color, part: number): Color {
+  if (part <= 0) return a;
+  if (part >= 1) return b;
+  const one = (shift: number) => {
+    const from = (a >> shift) & 255;
+    return Math.round(from + (((b >> shift) & 255) - from) * part) << shift;
+  };
+  return one(16) | one(8) | one(0);
+}
+
+/** Lighter above 1, darker below. */
+export function shade(color: Color, by: number): Color {
+  const one = (shift: number) => Math.min(255, Math.round(((color >> shift) & 255) * by)) << shift;
+  return one(16) | one(8) | one(0);
+}
+
+/** Colors this near to each other look the same. */
+const ALIKE = 7;
+
+interface Style {
+  color?: Color;
+  /** Behind the text; without it, the picture shows. */
+  back?: Color;
+  bold?: boolean;
+}
+
+export class Canvas {
+  readonly width: number;
+  /** In pixels: twice the rows. */
+  readonly height: number;
+  private readonly pixels: Uint32Array;
+  private readonly signs: string[];
+  private readonly colors: Uint32Array;
+  private readonly backs: Int32Array;
+  private readonly bold: Uint8Array;
+  private readonly sent;
+
+  /**
+   * `shape` is how much taller than wide a pixel is: that depends on the
+   * terminal's font.
+   */
+  constructor(readonly columns: number, readonly rows: number, readonly shape = 1) {
+    this.width = columns;
+    this.height = rows * 2;
+    this.pixels = new Uint32Array(this.width * this.height);
+    this.signs = new Array<string>(columns * rows).fill("");
+    this.colors = new Uint32Array(columns * rows);
+    this.backs = new Int32Array(columns * rows).fill(-1);
+    this.bold = new Uint8Array(columns * rows);
+    const cells = columns * rows;
+    this.sent = {
+      signs: new Array<string>(cells).fill("none"), inks: new Int32Array(cells), papers: new Int32Array(cells), bold: new Uint8Array(cells),
+    };
+  }
+
+  /** Takes the text away; the picture is painted over. */
+  clearText(): void {
+    this.signs.fill("");
+    this.backs.fill(-1);
+  }
+
+  /** Takes the text away in some cells, so that the picture shows there. */
+  clearCells(column: number, row: number, columns: number, rows: number): void {
+    for (let y = row; y < row + rows; y++) {
+      for (let x = column; x < column + columns; x++) if (x >= 0 && y >= 0 && x < this.columns && y < this.rows) this.signs[y * this.columns + x] = "";
+    }
+  }
+
+  get(x: number, y: number): Color {
+    return this.pixels[y * this.width + x] ?? 0;
+  }
+
+  /** Paints a pixel, with `part` of the color. Beside the picture is nothing. */
+  set(x: number, y: number, color: Color, part = 1): void {
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
+    const at = (y | 0) * this.width + (x | 0);
+    this.pixels[at] = part >= 1 ? color : mix(this.pixels[at]!, color, part);
+  }
+
+  /** Shows another one of the same width, from the top on. */
+  put(other: Canvas): void {
+    this.pixels.set(other.pixels);
+    other.signs.forEach((sign, at) => (this.signs[at] = sign));
+    this.colors.set(other.colors);
+    this.backs.set(other.backs);
+    this.bold.set(other.bold);
+  }
+
+  /** Paints a whole row. */
+  row(y: number, color: Color): void {
+    this.pixels.fill(color, y * this.width, (y + 1) * this.width);
+  }
+
+  /** Paints a column from `top` down to `bottom`. */
+  column(x: number, top: number, bottom: number, color: Color, part = 1): void {
+    for (let y = Math.max(0, top); y <= Math.min(this.height - 1, bottom); y++) this.set(x, y, color, part);
+  }
+
+  /** Changes every pixel, such as to dim them. */
+  each(change: (color: Color) => Color): void {
+    // Neighbours are often alike.
+    let last = -1;
+    let made = 0;
+    for (let at = 0; at < this.pixels.length; at++) {
+      const color = this.pixels[at]!;
+      if (color !== last) made = change((last = color));
+      this.pixels[at] = made;
+    }
+  }
+
+  /** Moves the whole picture. */
+  shake(dx: number, dy: number): void {
+    if (dx === 0 && dy === 0) return;
+    const before = this.pixels.slice();
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        const from = Math.min(this.height - 1, Math.max(0, y - dy)) * this.width;
+        this.pixels[y * this.width + x] = before[from + Math.min(this.width - 1, Math.max(0, x - dx))]!;
+      }
+    }
+  }
+
+  /** Writes text from a cell on; one sign for each cell. */
+  text(column: number, row: number, text: string, { color = 0xffffff, back, bold = false }: Style = {}): void {
+    if (row < 0 || row >= this.rows) return;
+    let x = Math.round(column);
+    for (const sign of text) {
+      if (x >= 0 && x < this.columns) {
+        const at = row * this.columns + x;
+        this.signs[at] = sign;
+        this.colors[at] = color;
+        this.backs[at] = back ?? -1;
+        this.bold[at] = bold ? 1 : 0;
+      }
+      x++;
+    }
+  }
+
+  center(row: number, text: string, style?: Style): void {
+    this.text((this.columns - [...text].length) / 2, row, text, style);
+  }
+
+  /** What to send to the terminal for this picture. */
+  draw(): string {
+    const { width, pixels, sent } = this;
+    let out = "";
+    let front = -1;
+    let back = -1;
+    let bold = false;
+    let next = -1;
+    for (let row = 0, at = 0; row < this.rows; row++) {
+      for (let column = 0; column < this.columns; column++, at++) {
+        const upper = 2 * row * width + column;
+        const top = pixels[upper]!;
+        const bottom = pixels[upper + width]!;
+        const text = this.signs[at]!;
+        const paper = text === "" ? bottom : this.backs[at]! >= 0 ? this.backs[at]! : mix(top, bottom, 0.5);
+        const ink = text === "" ? top : this.colors[at]!;
+        const strong = text !== "" && this.bold[at] === 1;
+        // What differs too little to be seen stays as it is.
+        if (sent.signs[at] === text && isLike(sent.inks[at]!, ink) && isLike(sent.papers[at]!, paper) && sent.bold[at] === +strong) continue;
+        sent.signs[at] = text;
+        sent.inks[at] = ink;
+        sent.papers[at] = paper;
+        sent.bold[at] = +strong;
+        let sign = text;
+        let [before, behind] = [ink, paper];
+        if (text === "") {
+          if (top === bottom) [sign, before] = [" ", -1];
+          else if (this.isBetterBelow(upper, column, row)) [sign, before, behind] = ["▄", bottom, top];
+          else sign = "▀";
+        }
+        if (next !== at) out += `\x1b[${row + 1};${column + 1}H`;
+        next = column + 1 < this.columns ? at + 1 : -1;
+        if (strong !== bold) {
+          out += strong ? "\x1b[1m" : "\x1b[22m";
+          bold = strong;
+        }
+        if (before >= 0 && before !== front) {
+          out += `\x1b[38;2;${before >> 16};${(before >> 8) & 255};${before & 255}m`;
+          front = before;
+        }
+        if (behind !== back) {
+          out += `\x1b[48;2;${behind >> 16};${(behind >> 8) & 255};${behind & 255}m`;
+          back = behind;
+        }
+        out += sign;
+      }
+    }
+    // At once, so that no half a picture shows.
+    return out && `\x1b[?2026h${out}\x1b[0m\x1b[?2026l`;
+  }
+
+  /**
+   * Whether the lower half of a cell is better the one drawn as a block.
+   * In many terminals a block ends a little before its cell does, and what is
+   * behind it shows as a thin line there. That line is hidden where the
+   * neighbour has its color.
+   */
+  private isBetterBelow(upper: number, column: number, row: number): boolean {
+    const { width, pixels } = this;
+    const lower = upper + width;
+    const top = pixels[upper]!;
+    const bottom = pixels[lower]!;
+    const last = column === width - 1;
+    const beside = (at: number) => [column > 0 ? pixels[at - 1]! : pixels[at]!, last ? pixels[at]! : pixels[at + 1]!];
+    const [topLeft, topRight] = beside(upper);
+    const [bottomLeft, bottomRight] = beside(lower);
+    const above = row > 0 ? pixels[upper - width]! : top;
+    const below = row < this.rows - 1 ? pixels[lower + width]! : bottom;
+    const whole = apart(top, bottom);
+    const line = (behind: Color, next: Color) => Math.min(whole, apart(behind, next));
+    const asTop = line(bottom, topLeft!) + line(bottom, topRight!) + line(bottom, above);
+    const asBottom = line(top, bottomLeft!) + line(top, bottomRight!) + line(top, below);
+    return asBottom < asTop;
+  }
+}
+
+function isLike(a: Color, b: Color): boolean {
+  return a === b || apart(a, b) <= ALIKE;
+}
+
+/** How different two colors are. */
+function apart(a: Color, b: Color): number {
+  return Math.abs((a >> 16) - (b >> 16)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs((a & 255) - (b & 255));
+}

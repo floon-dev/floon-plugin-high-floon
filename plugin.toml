@@ -1,0 +1,29 @@
+id = "gone-ballooning"
+name = "Gone Ballooning"
+description = "Outrun a storm in a balloon while your agents work. It pauses when one needs you"
+version = "0.1.0"
+protocol = 3
+main = "main.ts"
+start = "when_used"
+
+# It sees what your agents do, and opens the tab the game runs in. floon
+# shows that as full access.
+rights = ["workspace.read", "workspace"]
+
+author = "floon"
+license = "MIT"
+repository = "https://github.com/floon-dev/floon-plugin-gone-ballooning"
+categories = ["agents", "other"]
+icon = "icon.svg"
+
+[[commands]]
+id = "play"
+title = "Play Gone Ballooning"
+menus = ["project", "terminal"]
+
+[[settings]]
+id = "pause-when-done"
+title = "Pause when an agent is done"
+description = "It always pauses when one needs you. Without this, one that is done sends you a gift"
+kind = "switch"
+default = false
