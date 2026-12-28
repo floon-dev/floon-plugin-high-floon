@@ -93,9 +93,34 @@ test("one that is done sends a gift, or pauses where the user wants that", () =>
   expect(shown(other)).toContain("Claude is done");
 });
 
+test("whoever lets it drop from the top and catches it late is there", () => {
+  const drops = (game: Game) => {
+    while (!game.flight.isLow && game.mode === "fly") {
+      game.flight.safe = 9;
+      game.tick(1 / 60);
+    }
+  };
+  for (const way of ["key", "mouse"] as const) {
+    const game = started();
+    play(game, 3);
+    game.flight.y = game.flight.course.ceiling(game.flight.x) - 12;
+    game.key(way === "key" ? "up" : "hold");
+    if (way === "mouse") {
+      // Held for longer than nobody would be there, and let go.
+      for (let n = 0; n < 60 * 5; n++) {
+        game.flight.safe = 9;
+        game.tick(1 / 60);
+      }
+      game.key("release");
+    }
+    drops(game);
+    expect([way, game.mode, game.flight.isLow]).toEqual([way, "fly", true]);
+  }
+});
+
 test("with nobody at the keys it waits, instead of crashing", () => {
   const game = started();
-  play(game, 6, false);
+  play(game, 8, false);
   expect(game.mode).toBe("pause");
   expect(game.flight.lives).toBe(3);
   expect(game.rests).toBe(true);

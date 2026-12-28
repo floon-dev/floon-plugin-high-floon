@@ -83,7 +83,8 @@ clicked too.
   three before you fly on.
 - **One is done:** it sends you a gift. With the setting **Pause when an agent
   is done**, the game stops then too.
-- **You are away:** the balloon waits for you, instead of crashing.
+- **You are away:** without a key for a few seconds, and near the ground, the
+  balloon waits for you. A heart lost meanwhile is given back.
 
 ## What it may do
 

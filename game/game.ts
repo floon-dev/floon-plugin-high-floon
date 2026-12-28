@@ -36,6 +36,13 @@ const KEEPS = 0.24;
 /** The smallest window it can be played in. */
 const LEAST = { columns: 56, rows: 16 };
 
+/**
+ * So long without a key, in seconds, and near the ground: nobody is there, as
+ * the terminal does not say. To let go at the top and catch it at the last
+ * moment takes two.
+ */
+const GONE = 3.5;
+
 export class Game {
   mode: Mode = "title";
   flight: Flight;
@@ -59,6 +66,8 @@ export class Game {
   /** The mouse button is held. */
   private held = false;
   private lastKey = 0;
+  /** The hearts there were at that time. */
+  private hearts = 0;
   /** Its tab is the one looked at, as far as the terminal says so. */
   private isSeen = true;
   private lastTap = 0;
@@ -115,7 +124,10 @@ export class Game {
   // What comes in.
 
   key(key: Key): void {
-    if (key === "release") return void (this.held = false);
+    if (key === "release") {
+      this.held = false;
+      return this.isThere();
+    }
     this.isSeen = key !== "away";
     if (key === "away") return this.away();
     if (key === "here") return this.here();
@@ -124,7 +136,7 @@ export class Game {
     // Held down, it pauses once and does not go on and off.
     const pauses = key === "pause" && this.clock - this.lastPause > 0.1;
     if (key === "pause") this.lastPause = this.clock;
-    this.lastKey = this.clock;
+    this.isThere();
     const flies = this.mode === "fly" || this.mode === "count";
     if (key === "leave" && flies) return this.stop({ why: "key" });
     if (key === "quit" || key === "leave") {
@@ -318,6 +330,12 @@ export class Game {
     return this.mode === "pause" || (long && (!this.isSeen || this.clock - this.lastKey > 25));
   }
 
+  /** The user did something just now. */
+  private isThere(): void {
+    this.lastKey = this.clock;
+    this.hearts = this.flight.lives;
+  }
+
   private away(): void {
     this.stop({ why: "away" });
   }
@@ -449,7 +467,7 @@ export class Game {
         this.count -= seconds * 1.35;
         if (this.count <= 0) {
           this.turn("fly");
-          this.lastKey = this.clock;
+          this.isThere();
           this.flight.lift(8);
           this.flight.safe = Math.max(this.flight.safe, 0.7);
         }
@@ -476,8 +494,11 @@ export class Game {
           break;
         }
         if (this.flight.over) this.finish();
-        // Nobody sinks to the ground without a key: they are not there.
-        else if (this.flight.isLow && !this.held && this.clock - this.lastKey > 1.6 && !this.flight.isRushing) this.stop({ why: "away" });
+        else if (this.flight.isLow && !this.held && this.clock - this.lastKey > GONE && !this.flight.isRushing) {
+          // What happened since is not their fault.
+          this.flight.lives = Math.max(this.flight.lives, this.hearts);
+          this.stop({ why: "away" });
+        }
         break;
       case "over":
         this.run(seconds, () => {});
