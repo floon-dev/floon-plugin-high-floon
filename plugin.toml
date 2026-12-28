@@ -15,6 +15,7 @@ license = "MIT"
 repository = "https://github.com/floon-dev/floon-plugin-high-floon"
 categories = ["agents", "other"]
 icon = "icon.svg"
+images = ["images/window.png", "images/title.png", "images/needs-you.png", "images/levels.png", "images/tokio.png", "images/friday.png"]
 
 [[commands]]
 id = "play"
