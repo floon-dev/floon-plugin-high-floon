@@ -5,6 +5,7 @@ import { mix, type Canvas, type Color } from "../canvas";
 import { widthOf, write } from "../letters";
 import { LEVELS } from "../levels";
 import { ENDLESS, type Progress } from "../record";
+import type { Picture } from "../terminal";
 import { cellsIn, cut, grouped } from "../words";
 import { nameOf } from "./map";
 import { BOX, box, DIM, GOLD, key, keyName, meter, NAVY, pressable } from "./ui";
@@ -13,8 +14,8 @@ const LINES = ["HIGH", "FL@@N"];
 /** How high a line of letters is, with what is between two. */
 const LINE = 10;
 
-export function drawTitle(canvas: Canvas, progress: Progress, balloon: Balloon, clock: number): void {
-  const rows = rowsOf(progress, balloon);
+export function drawTitle(canvas: Canvas, progress: Progress, { balloon, picture }: { balloon: Balloon; picture: Picture }, clock: number): void {
+  const rows = rowsOf(progress, balloon, picture);
   const wide = Math.min(canvas.columns - 4, 50);
   const tall = rows.length + 2;
   const bottom = canvas.rows - 2 - tall;
@@ -60,7 +61,7 @@ interface Row {
   main?: boolean;
 }
 
-function rowsOf({ level, levels, bosses, stars }: Progress, balloon: Balloon): Row[] {
+function rowsOf({ level, levels, bosses, stars }: Progress, balloon: Balloon, picture: Picture): Row[] {
   const next = nextAt(stars);
   const open = openAt(stars);
   const had = open.at(-1)?.stars ?? 0;
@@ -69,6 +70,7 @@ function rowsOf({ level, levels, bosses, stars }: Progress, balloon: Balloon): R
     { key: "Space", says: bosses.includes(level) ? "Fly to the boss" : "Fly", more: to, main: true },
     { key: "S", says: "Levels", more: `${Object.keys(levels).length} of ${LEVELS.length}` },
     { key: "A D", says: "Balloon", more: open.length > 1 ? `◂ ${balloon.name} ▸` : balloon.name },
+    { key: "G", says: "Picture", more: picture === "fine" ? "Fine" : "Coarse: try the fine one" },
     { key: "E", says: "Keys" },
     { key: "Q", says: "Leave" },
     next

@@ -13,7 +13,8 @@ import { BOX, box, buttons, DIM, dots, EDGE, FAINT, fill, GOLD, medal, MEDALS, N
 /** How many cards are side by side. */
 export const ACROSS = 4;
 const DOWN = Math.ceil(ENDLESS / ACROSS);
-const ROOM = { side: { least: 29, most: 52 }, card: { wide: 44, tall: 15 } };
+/** A card has the longest name beside its medals from `named` cells on, and the side can spare a few down to `spares`. */
+const ROOM = { side: { least: 29, spares: 38, most: 52 }, card: { named: 25, wide: 44, tall: 15 } };
 
 export function nameOf(level: number): string {
   return LEVELS[level]?.name ?? "Beyond Prod";
@@ -35,7 +36,9 @@ interface Plan {
 }
 
 function planOf({ columns, rows }: Canvas): Plan {
-  const side = Math.min(ROOM.side.most, Math.max(ROOM.side.least, Math.floor(columns * 0.28)));
+  const part = Math.min(ROOM.side.most, Math.max(ROOM.side.least, Math.floor(columns * 0.28)));
+  const spared = columns - 3 - ACROSS - ROOM.card.named * ACROSS;
+  const side = spared >= ROOM.side.spares ? Math.min(part, spared) : part;
   const framed = columns >= 110 && rows >= 30;
   const wide = Math.min(ROOM.card.wide, Math.floor((columns - side - 3 - ACROSS) / ACROSS));
   const last = framed ? 4 : 2;
@@ -144,7 +147,7 @@ function drawSide(canvas: Canvas, area: Area, progress: Progress, cards: Postcar
     ...(atBoss ? [{ key: "E", says: "From the start" }] : []),
     { key: "WASD", says: "Choose" }, { key: "Q", says: "Back" },
   ];
-  const place = { x, row: 0, wide };
+  const place = { x: area.x + 1, row: 0, wide: area.wide - 2 };
   const last = ends - buttons(undefined, place, all) - (roomy ? 1 : 0);
   buttons(canvas, { ...place, row: last }, all);
 

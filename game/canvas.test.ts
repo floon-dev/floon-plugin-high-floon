@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { Canvas, mix, shade } from "./canvas";
+import { OCTANTS } from "./cells";
 import { Game } from "./game";
 import { paintOne, STILL } from "./landmarks";
 import { Output } from "./output";
@@ -8,9 +9,9 @@ import { nothingYet } from "./record";
 
 /** A terminal, as far as the game uses one: the two colors of each cell, from above to below. */
 class Terminal {
-  readonly cells: { sign: string; top: number; bottom: number }[];
+  readonly cells: { sign: string; ink: number; paper: number }[];
   constructor(readonly columns: number, rows: number) {
-    this.cells = Array.from({ length: columns * rows }, () => ({ sign: "", top: -1, bottom: -1 }));
+    this.cells = Array.from({ length: columns * rows }, () => ({ sign: "", ink: -1, paper: -1 }));
   }
 
   read(bytes: Uint8Array | undefined): void {
@@ -29,7 +30,7 @@ class Terminal {
           else paper = color;
         }
       } else if (end === undefined) {
-        this.cells[at++] = { sign, top: sign === "▀" ? ink : paper, bottom: sign === "▄" ? ink : paper };
+        this.cells[at++] = { sign, ink, paper };
       }
     }
   }
@@ -52,13 +53,12 @@ test("what the terminal shows is the picture, however long it goes on", () => {
     terminal.read(canvas.draw());
     if (n % 20 > 0) continue;
     let most = 0;
-    terminal.cells.forEach(({ sign, top, bottom }, at) => {
-      if (!" ▀▄".includes(sign)) return;
-      const [x, y] = [at % columns, Math.floor(at / columns) * 2];
-      // Behind a space of a text is another color than the picture's.
-      const [upper, lower] = [canvas.get(x, y), canvas.get(x, y + 1)];
-      if (canvas.hasText(x, y / 2)) return;
-      most = Math.max(most, apart(top, upper), apart(bottom, lower));
+    const shown = canvas.shown();
+    terminal.cells.forEach(({ sign, ink, paper }, at) => {
+      const [column, row] = [at % columns, Math.floor(at / columns)];
+      const mask = OCTANTS.indexOf(sign);
+      if (mask < 0 || canvas.hasText(column, row)) return;
+      for (let n = 0; n < 8; n++) most = Math.max(most, apart(shown[(row * 4 + (n >> 1)) * canvas.width + column * 2 + (n & 1)]!, mask & (1 << n) ? ink : paper));
     });
     // So little that nobody sees it, and it does not add up.
     expect(most).toBeLessThanOrEqual(7);

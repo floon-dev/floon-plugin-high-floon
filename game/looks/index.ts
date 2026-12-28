@@ -5,7 +5,7 @@ import type { Flight } from "../flight";
 import type { Color } from "../canvas";
 import type { RuleId } from "../levels";
 import { rulesOf } from "../rules";
-import { sprite, type View } from "../view";
+import type { View } from "../view";
 import type { Bar, DrawBar } from "./bars";
 import { clockAt } from "../rules/burn";
 import { drawAwait, drawRails, drawTrain } from "./beat";
@@ -17,7 +17,7 @@ import { drawVoid } from "./flips";
 import { drawCablecar, drawFog, drawPylon } from "./fog";
 import { drawDivider } from "./forks";
 import { drawGate } from "./gates";
-import { drawIcicle, SNOWMAN } from "./ice";
+import { drawIcicle, drawSnowman } from "./ice";
 import { drawBlackout, drawBridge, drawChimney, drawUmbrella, drawWalkway } from "./power";
 import { drawBlock, drawWall } from "./tomb";
 
@@ -74,6 +74,6 @@ export function drawOwn(view: View, one: Hazard & { kind: "block" | "wall" | "vo
     case "wall": return drawWall(view, one, x);
     case "void": return drawVoid(view, x);
     case "icicle": return drawIcicle(view, one, x, y);
-    case "snowman": return sprite(view.canvas, x - 3, view.y(view.flight.course.ground(one.x)) - SNOWMAN.length + 1, SNOWMAN, { k: 0x23262f, w: 0xffffff, o: 0xff8a2e, r: 0xd8433f, b: 0x7a4b2a });
+    case "snowman": return drawSnowman(view, x, view.y(view.flight.course.ground(one.x)));
   }
 }

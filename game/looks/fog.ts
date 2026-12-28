@@ -1,9 +1,10 @@
 // San Francache: fog, what stands in it, and the lamps on that.
 
-import { mix, shade } from "../canvas";
+import { mix } from "../canvas";
+import { tone } from "../figures";
 import { HOLE } from "../rules/fog";
 import { SKY } from "../space";
-import { disc, type View } from "../view";
+import { disc, within, type View } from "../view";
 import { sidesOf, type DrawBar } from "./bars";
 import { shine, shinesOf } from "./shines";
 
@@ -12,34 +13,48 @@ const ORANGE = 0xd1492e;
 export const drawPylon: DrawBar = (view, bar, x, y) => {
   const { canvas } = view;
   const { left, right, top } = sidesOf(view, bar, x, y);
-  // Two legs with beams between them, as at the bridge.
-  for (let row = top; row < canvas.height; row++) {
-    const beam = (row - top) % 9 < 2;
-    for (let column = left - 1; column <= right + 1; column++) {
-      const leg = column <= left || column >= right;
-      if (leg || beam) canvas.set(column, row, shade(ORANGE, column <= left ? 1.15 : beam && !leg ? 0.8 : 0.9));
+  const foot = canvas.height - 1;
+  for (const side of [-1, 1]) for (let n = 0; n < 44; n++) for (const thick of [0, 1]) canvas.set(x + side * (4 + n * 2) , top + 3 + thick + Math.round((n * n) / 52), ORANGE, 0.75 - n * 0.016);
+  // Two legs with beams and crosses between them, as at the bridge.
+  canvas.figure(() => {
+    const thick = Math.max(3, Math.round((right - left) / 5));
+    const [a, b] = [left - 1, right + 1 - thick];
+    for (let row = top; row <= foot; row++) {
+      const along = within(row - top, 26);
+      const beam = along < 4;
+      for (let column = a + thick; column < b; column++) {
+        const part = (along - 4) / 22;
+        const at = (column - a - thick) / (b - a - thick);
+        if (beam) canvas.set(column, row, tone(ORANGE, along === 0 ? 0.9 : along === 3 ? -1.6 : -0.4));
+        else if (Math.abs(at - part) < 0.12 || Math.abs(1 - at - part) < 0.12) canvas.set(column, row, tone(ORANGE, -1.2));
+      }
+      for (const leg of [a, b]) for (let dx = 0; dx < thick; dx++) canvas.set(leg + dx, row, tone(ORANGE, dx === 0 ? 1.1 : dx === thick - 1 ? -1.5 : row % 6 === 0 ? -0.6 : 0));
     }
-  }
-  for (const side of [-1, 1]) for (let n = 0; n < 22; n++) canvas.set(x + side * (2 + n * 2), top + Math.round((n * n) / 26), ORANGE, 0.7 - n * 0.03);
+    for (const leg of [a, b]) for (let dx = -1; dx <= thick; dx++) for (const row of [top - 2, top - 1]) canvas.set(leg + dx, row, tone(ORANGE, row === top - 2 ? 1 : -0.6));
+  });
 };
-
-const CAR = ["..rrrrrrrrr..", ".rrrrrrrrrrr.", "yyyyyyyyyyyyy", "bwwbwwbwwbwwb", "bwwbwwbwwbwwb", "bbbbbbbbbbbbb", "byybyybyybyyb", "bbbbbbbbbbbbb"];
-const CLOTH: { readonly [sign: string]: number } = { r: 0xa33527, y: 0xe9c25a, b: 0x7a2e22, w: 0xffeec2 };
 
 export const drawCablecar: DrawBar = (view, bar, x, y) => {
   const { canvas } = view;
   const { left, right, top, bottom } = sidesOf(view, bar, x, y);
   const cable = view.y(SKY - 1);
-  for (let dx = -40; dx <= 40; dx++) canvas.set(x + dx, cable + Math.round((40 - Math.abs(dx)) / 14), 0x3b4250, 0.7);
-  canvas.column(x, cable + 2, top, 0x3b4250);
+  for (let dx = -60; dx <= 60; dx++) canvas.set(x + dx, cable + Math.round((60 - Math.abs(dx)) / 20), 0x3b4250, 0.8);
+  for (const dx of [0, 1]) canvas.column(x + dx, cable + 3, top, 0x3b4250);
   // As large as what one flies into.
-  for (let row = top; row <= bottom; row++) {
-    const line = CAR[Math.min(CAR.length - 1, Math.floor(((row - top) / (bottom - top + 1)) * CAR.length))]!;
-    for (let column = left; column <= right; column++) {
-      const color = CLOTH[line[Math.min(line.length - 1, Math.floor(((column - left) / (right - left + 1)) * line.length))]!];
-      if (color !== undefined) canvas.set(column, row, color);
+  const [wide, tall] = [right - left + 1, bottom - top + 1];
+  canvas.figure(() => {
+    for (let row = 0; row < tall; row++) {
+      const down = row / tall;
+      const inset = down < 0.1 ? 4 : down < 0.2 ? 2 : 0;
+      for (let column = inset; column < wide - inset; column++) {
+        const pane = within(column - 3, 8);
+        const window = down > 0.32 && down < 0.62 && pane < 5 && column > 2 && column < wide - 3;
+        const step = column < 2 ? 0.9 : column > wide - 3 ? -1.5 : 0;
+        const color = down < 0.2 ? 0xa33527 : down < 0.28 ? 0xf0ca6a : window ? (pane + row - Math.floor(tall * 0.32) < 4 ? 0xfffbe6 : 0xffe3a0) : down < 0.66 ? 0x8a3a2c : down < 0.72 ? 0xf0ca6a : down > 0.9 ? 0x4a2a2c : 0xb0402f;
+        canvas.set(left + column, top + row, window ? color : tone(color, step));
+      }
     }
-  }
+  });
 };
 
 export function drawFog(view: View): void {

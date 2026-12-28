@@ -4,11 +4,18 @@ The game of [floon](https://floon.dev), to play while your agents work. You
 fly a hot air balloon, ride the wind, and collect stars. **It pauses by itself
 as soon as an agent needs you**, and says which one and what it asks.
 
+It needs floon 0.5.1 or newer. To install it, open **Plugins** in floon and
+choose it in **Discover**, or run:
+
+```sh
+floon plugin add high-floon
+```
+
 ## Play
 
-Right-click a project or a terminal in floon and choose **Play High
-Floon**, or press Alt+X and type "play". Best is a key of your own, in
-floon's `config.toml` (`floon config path` says where):
+Press Alt+X in floon, type "play" and choose **Play High Floon**. The button
+**Play High Floon** on its page in **Plugins** starts it too. Best is a key of
+your own, in floon's `config.toml` (`floon config path` says where):
 
 ```toml
 [keys.plugins]
@@ -33,6 +40,11 @@ they are as before in any other tab and once you leave.
 | **Q** | Leave, from the title, a pause or the results |
 
 In the menus, **Space** goes on, **W A S D** choose, and **Q** leads back.
+**G** on the title changes the picture. The fine one needs a terminal that
+draws small squares, such as Ghostty, Kitty, Ptyxis or a new GNOME Terminal:
+there the game starts with it. Elsewhere it starts with the coarse one, which
+works everywhere. If you see boxes or question marks, press **G**.
+
 **E** on the title lists the keys; a pause does too. All of it can be
 clicked too.
 
@@ -100,6 +112,7 @@ an entry in `game/levels.ts`: its land, its dangers, its boss, its jokes and how
 hard it is. Who flies there is in `game/creatures.ts`. Its rule is a file in
 `game/rules/`, with one line in `game/rules/index.ts`: what it puts in the way,
 what it does to the balloon, and what the boss makes of it. How that looks is
-in `game/looks/`, with the hat of its boss. Menus and results are in
+in `game/looks/`, with the hat of its boss. Birds, bugs and aircraft are
+drawn in `game/flyers.ts`, what stands on the ground in `game/props.ts`. Menus and results are in
 `game/screens/`. How hard all of it is stands in `game/difficulty.ts`. The
 tests are `bun test`: simulated players fly there to see that it stays fair.

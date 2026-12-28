@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { fieldsOf, readJson, writeJson } from "../files";
 import { LEVELS } from "./levels";
+import type { Picture } from "./terminal";
 import { UPGRADES, type UpgradeId } from "./upgrades";
 
 /** How well a level went: 1 is arrived, 2 with its boss beaten, 3 without being hit. */
@@ -29,6 +30,8 @@ export interface Progress {
   bosses: number[];
   /** What the bosses left, and how often: it helps in the levels. */
   upgrades: { [id in UpgradeId]?: number };
+  /** The squares it is drawn in, where the user has chosen. */
+  picture?: Picture;
 }
 
 const FILE = "record.json";
@@ -54,6 +57,7 @@ export function readProgress(folder: string): Progress {
   const progress = nothingYet();
   for (const field of ["best", "far", "stars", "taught"] as const) progress[field] = count(said[field]);
   if (typeof said.balloon === "string") progress.balloon = said.balloon;
+  if (said.picture === "fine" || said.picture === "coarse") progress.picture = said.picture;
   for (const [id, level] of Object.entries(fieldsOf(said.levels))) {
     const { medal, best } = fieldsOf(level);
     const n = numberOf(id);

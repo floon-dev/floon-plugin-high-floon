@@ -1,6 +1,6 @@
 // Gitza: stones, walls, torches, and the dark around them.
 
-import { shade } from "../canvas";
+import { FIRE, FLAMES, stamp, tone } from "../figures";
 import type { Hazard } from "../course";
 import { BLOCK, THICK } from "../hits";
 import { clamp } from "../space";
@@ -11,6 +11,8 @@ import { shine, shinesOf } from "./shines";
 /** Metres from one torch to the next. */
 const TORCHES = 62;
 
+const EYE = ["...sssssss...", ".sswwwwwwwss.", "swwwoyyowwws.", "swwwoyyowwwws", ".sswwoowwwss.", "...sssssss...", "...s.....s...", "..ss......ss.", "..s........s."];
+
 /** A stone in the ceiling, or on its way. */
 export function drawBlock(view: View, one: Hazard & { kind: "block" }, x: number, y: number): void {
   const { canvas, across, scale, time, flight } = view;
@@ -20,17 +22,19 @@ export function drawBlock(view: View, one: Hazard & { kind: "block" }, x: number
   const at = x + (loose ? Math.round(Math.sin(time * 60)) : 0);
   for (let dx = -wide; dx <= wide; dx++) {
     for (let dy = -tall; dy <= tall; dy++) {
-      const edge = Math.abs(dx) === wide || Math.abs(dy) === tall;
+      const [side, high] = [wide - Math.abs(dx), tall - Math.abs(dy)];
+      const edge = Math.min(side, high);
+      const above = high <= side ? dy < 0 : dx < 0;
       // Lit at the upper left, with a frame that is carved in.
-      const frame = Math.abs(dy) === tall - 2 || Math.abs(dx) === wide - 2;
-      canvas.set(at + dx, y + dy, shade(STONE, edge ? (dx === -wide || dy === -tall ? 1.35 : 0.5) : frame ? 0.72 : 1.05));
+      const step = edge < 2 ? (above ? 1.4 : -2) : edge === 4 ? (above ? -1.6 : 0.8) : chance(dx * 3 + dy * 7, 61) < 0.05 ? -0.8 : 0;
+      canvas.set(at + dx, y + dy, tone(STONE, step));
     }
   }
   // Its sign: an eye.
-  for (const [dx, dy] of [[-2, 0], [-1, -1], [0, -1], [1, -1], [2, 0], [-1, 1], [0, 1], [1, 1], [0, 0]] as const) canvas.set(at + dx, y + dy, dx === 0 && dy === 0 ? 0xff7a3c : shade(STONE, 0.6));
+  stamp(canvas, at - 6, y - 4, EYE, { s: tone(STONE, -2.4), w: tone(STONE, 2), o: 0xff7a3c, y: 0xffd84a });
   if (!one.hangs) return;
   const top = view.y(flight.course.ceiling(one.x));
-  for (const side of [-1, 1]) for (let row = top; row < y - tall; row++) canvas.set(at + side * (wide - 2), row, row % 2 === 0 ? 0xb9bfcc : 0x6a7080);
+  for (const side of [-1, 1]) for (let row = top; row < y - tall; row++) for (const dx2 of [0, 1]) canvas.set(at + side * (wide - 4) + dx2, row, row % 4 < 2 ? 0xb9bfcc : 0x6a7080);
 }
 
 /** A wall across the way, with a crack: more of it with each hit. */
@@ -42,8 +46,8 @@ export function drawWall(view: View, one: Hazard & { kind: "wall" }, x: number):
   for (let row = Math.max(0, top); row <= bottom; row++) {
     const line = Math.floor((row - top) / high);
     for (let dx = -wide; dx <= wide; dx++) {
-      const joint = (row - top) % high === 0 || within(dx + (line % 2) * 4, 8) === 0;
-      canvas.set(x + dx, row, shade(0xa8763c, joint ? 0.5 : Math.abs(dx) === wide ? 0.72 : 1 + 0.16 * chance(line, dx >> 3)));
+      const joint = (row - top) % high === 0 || within(dx + (line % 2) * 6, 12) === 0;
+      canvas.set(x + dx, row, tone(0xa8763c, joint ? -2.4 : (row - top) % high === 1 ? 1 : Math.abs(dx) > wide - 2 ? -1.2 : chance(line, dx >> 3) < 0.4 ? -0.5 : 0));
     }
   }
 }
@@ -62,7 +66,7 @@ export function drawGlow(view: View, one: Hazard): void {
   if (x < -20 || x > canvas.width + 20) return;
   if (one.kind === "bug") {
     const y = view.y(one.y);
-    for (const dx of [-3, -1]) canvas.set(x + dx, y - 1, 0xff4a3c);
+    for (const dx of [-6, -5]) for (const dy of [0, 1]) canvas.set(x + dx, y + dy, 0xff4a3c);
     return;
   }
   if (one.kind === "wall") {
@@ -74,6 +78,7 @@ export function drawGlow(view: View, one: Hazard): void {
       if (row % 3 === 0) at = clamp(at + Math.round((chance(row, 46) - 0.5) * 4), x - 2, x + 2);
       const part = 0.55 + 0.35 * Math.sin(time * 6 + row * 0.3);
       canvas.set(at, row, 0xffb84a, part);
+      canvas.set(at + 1, row, 0xfff0b0, part);
       if (hurt > 0) for (let dx = 1; dx <= 1 + hurt * 2; dx++) if (chance(row, 47 + dx) < hurt) canvas.set(at + (row % 2 === 0 ? dx : -dx), row, 0xffe9a0, 0.9);
     }
     return;
@@ -142,9 +147,9 @@ export function drawTorches(view: View): void {
     if (inside?.is !== "tomb" || inside.part < 0.5) continue;
     const [x, y] = [view.x(metre), view.y(torchAt(view, metre))];
     const flicker = Math.floor(time * 11 + n) % 3;
-    canvas.column(x, y + 1, y + 3, 0x5a3a1e);
-    canvas.set(x, y, 0xfff0b0);
-    canvas.set(x, y - 1, 0xffb03c);
-    canvas.set(x + (flicker === 0 ? 1 : flicker === 1 ? -1 : 0), y - 2, 0xff7a2e, 0.8);
+    canvas.figure(() => {
+      for (let row = 1; row <= 9; row++) for (let dx = 0; dx < 3; dx++) canvas.set(x - 1 + dx, y + row, row < 3 ? 0xffc93c : dx === 0 ? 0x9a6a3c : 0x6b4428);
+      stamp(canvas, x - 2 + (flicker === 0 ? 1 : 0), y - 7, FLAMES[flicker === 1 ? 1 : 2]!, FIRE);
+    });
   }
 }

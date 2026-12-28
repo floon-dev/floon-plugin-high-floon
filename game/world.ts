@@ -3,13 +3,15 @@
 
 import { mix, shade, type Canvas, type Color } from "./canvas";
 import type { Peak } from "./course";
-import { drawLandmark, drawProp, sizeOf, widthOfProp } from "./landmarks";
+import { GULL, stamp, tone } from "./figures";
+import { drawLandmark, sizeOf } from "./landmarks";
+import { drawProp, widthOfProp } from "./props";
 import type { Level } from "./levels";
 import type { Light } from "./light";
 import { drawTurned } from "./looks/flips";
 import { drawBehind, drawCeiling } from "./looks/hollows";
 import { clamp } from "./space";
-import { chance, disc, puffs, within, type View } from "./view";
+import { chance, disc, within, type View } from "./view";
 
 /** Metres from one landmark to the next, and from one small thing to the next. */
 const FAR = { pace: 0.1, apart: 82 };
@@ -38,8 +40,55 @@ export class World {
   /** The ground, in front of the wind. */
   drawGround(view: View): void {
     drawGround(view);
+    drawPeaks(view);
     drawProps(view);
     drawTurned(view);
+  }
+
+  /** The sea, up to the horizon, with the sun in it. */
+  private drawSea({ canvas, light, across, time }: View, top: number): void {
+    const sea = mix(mix(light.low, light.middle, 0.55), light.tint, 0.25 + light.night * 0.4);
+    for (let y = top; y < canvas.height; y++) {
+      const down = Math.floor((y - top) / 4);
+      canvas.row(y, down === 0 ? mix(sea, light.low, 0.55) : mix(sea, light.tint, Math.min(0.5, down * 0.08)));
+    }
+    const sun = Math.round(canvas.width * 0.78);
+    for (let y = top; y < canvas.height; y += 2) for (let n = 0; n < 4; n++) {
+      const wide = 3 + Math.floor(chance(n + y * 3, 24) * 9);
+      const at = sun + Math.round((chance(n + y, 25) - 0.5) * (14 + (y - top) * 1.6) * across * 0.7 + Math.sin(time * 2 + n + y));
+      for (let dx = 0; dx < wide; dx++) canvas.set(at + dx, y, light.sunny, 0.7);
+    }
+  }
+
+  /** A wall with posts to tie up at, and rings. */
+  private drawQuay({ canvas, light }: View, top: number, px: number): void {
+    const wall = mix(0x8d86a0, light.tint, 0.3 + light.night * 0.3);
+    for (let y = top; y < canvas.height; y++) {
+      const down = Math.floor((y - top) / 4);
+      canvas.row(y, down === 0 ? (y - top < 2 ? mix(wall, 0xfff0d0, 0.5) : mix(wall, 0xfff0d0, 0.22)) : shade(wall, down < 3 ? 0.82 : 0.7));
+    }
+    for (let x = 0; x < canvas.width; x++) {
+      const spot = within(px + x, 26);
+      if (spot < 2) canvas.column(x, top + 4, canvas.height - 1, shade(wall, spot === 0 ? 0.95 : 0.56));
+      if (spot > 11 && spot < 16) canvas.column(x, top - 4, top - 1, spot === 12 ? mix(wall, 0xffffff, 0.4) : shade(wall, 0.6));
+    }
+  }
+
+  /** Sand in low dunes, wet where the waves come up to it. */
+  private drawBeach({ canvas, light, time }: View, top: number, px: number): void {
+    const dim = (color: Color) => mix(color, light.tint, 0.2 + light.night * 0.4);
+    const [bright, sand, wet, foam, shallow] = [0xffefc4, 0xf0d596, 0xcfa974, 0xffffff, 0x5fd0cc].map(dim) as [Color, Color, Color, Color, Color];
+    for (let x = 0; x < canvas.width; x++) {
+      const spot = px + x;
+      const crest = top - Math.round(1.4 + Math.sin(spot / 31) * 1.6 + Math.sin(spot / 11 + 2) * 0.8);
+      const reach = top + 9 + Math.round(Math.sin(spot / 23 + time * 0.7) * 1.6 + Math.sin(spot / 9 - time) * 0.7);
+      canvas.column(x, crest, crest + 1, bright);
+      canvas.column(x, crest + 2, reach - 4, sand);
+      canvas.column(x, reach - 3, reach - 1, wet);
+      canvas.column(x, reach, reach, foam);
+      canvas.column(x, reach + 1, canvas.height - 1, shallow);
+      if (chance(spot, 26) < 0.07) canvas.set(x, crest + 3 + Math.floor(chance(spot, 27) * 4), chance(spot, 28) < 0.3 ? 0xf58a7a : wet);
+    }
   }
 
   private drawLayer(view: View, { pace, apart }: { pace: number; apart: number }, now: Level, dip: (color: Color) => Color): void {
@@ -48,7 +97,7 @@ export class World {
     const color = dip(far ? now.land.far : now.land.hills);
     const px = Math.round(from * pace * across);
     const haze = (part: number) => Math.min(0.85, light.mist * (far ? 0.9 : 0.35) + part * 0.35);
-    const flat = now.water === true;
+    const flat = now.water !== undefined;
     const height = (at: number) =>
       far ? (flat ? 9 : 15 + 5 * (Math.sin(at / 13 + 1) * 0.6 + Math.abs(((at / 19 + 0.37) % 2) - 1) * 1.5))
       : flat ? 8 : 8.5 + 4 * (Math.sin(at / 13 + 2) * 0.6 + Math.sin(at / 5.2) * 0.35);
@@ -73,22 +122,32 @@ export class World {
       }
       if (this.seen.size > 200) this.seen.clear();
     }
+    if (flat) {
+      // At the upper edge of a cell, so that the horizon is a clean line.
+      const top = Math.ceil((canvas.height - 1 - Math.round(height(0) * scale)) / 4) * 4;
+      if (far) this.drawSea(view, top);
+      else if (now.water === "quay") this.drawQuay(view, top, px);
+      else this.drawBeach(view, top, px);
+      return;
+    }
     const rows = Uint32Array.from({ length: canvas.height }, (_, y) => mix(color, light.low, haze(1 - (canvas.height - y) / canvas.height)));
     const edge = mix(rows[Math.floor(canvas.height * 0.8)]!, 0xffffff, (far ? 0.3 : 0.12) * (1 - 0.65 * light.night));
     for (let x = 0; x < canvas.width; x++) {
       const spot = px + x;
       const top = Math.max(0, canvas.height - 1 - Math.round(height(spot / across) * scale));
       canvas.fill(x, top, rows);
-      canvas.set(x, top, flat && !far ? mix(edge, 0xffffff, 0.25) : edge);
-      if (!far && !flat && light.night > 0.5 && chance(spot, 7) < 0.06) canvas.set(x, top + 2 + Math.floor(chance(spot, 8) * 4), 0xffd98a, light.night * 0.8);
+      canvas.set(x, top, edge);
+      if (!far && light.night > 0.5 && chance(spot, 7) < 0.06) canvas.set(x, top + 2 + Math.floor(chance(spot, 8) * 4), 0xffd98a, light.night * 0.8);
     }
   }
 }
 
+
 function drawSky({ canvas, light, time, from, scale, across }: View, level: Level): void {
   const { width, height } = canvas;
   for (let y = 0; y < height; y++) {
-    const down = y / height;
+    // In bands as high as a cell: each is one color, without a line in it.
+    const down = Math.floor(y / 4) * 4 / height;
     canvas.row(y, down < 0.5 ? mix(light.high, light.middle, down * 2) : mix(light.middle, light.low, Math.min(1, (down - 0.5) * 2.4)));
   }
   if (light.night > 0.2) {
@@ -113,7 +172,7 @@ function drawSky({ canvas, light, time, from, scale, across }: View, level: Leve
   }
   if (light.sun < 1) {
     const mist = Math.max(0, light.mist - 0.35);
-    disc(canvas, Math.round(width * 0.78), Math.round(height * light.sun), 5.2 * scale, light.sunny, 0.95 - mist, 2.1);
+    drawSun(canvas, Math.round(width * 0.78), Math.round(height * light.sun), 6 * scale, light, 0.95 - mist);
   }
   if (light.night > 0.6) {
     const moon = { x: Math.round(width * 0.76), y: Math.round(height * 0.2), size: 4.4 * scale };
@@ -124,6 +183,52 @@ function drawSky({ canvas, light, time, from, scale, across }: View, level: Leve
   } else if (light.night < 0.3) {
     drawBirds(canvas, mix(level.flies.color, light.middle, 0.35), time);
   }
+}
+
+/** The sun in clear rings, and lower down, cut by the haze. */
+function drawSun(canvas: Canvas, x: number, y: number, size: number, light: Light, part: number): void {
+  const bright = mix(light.sunny, 0xffffff, 0.45);
+  for (const { x: from, y: dy, long, step } of ringsOf(size, canvas.shape)) {
+    // Bands as at the end of a warm day.
+    const low = (dy / size - 0.12) * 5;
+    const isBand = step > 2 && light.sun > 0.5 && low > 0 && low % 1 < 0.14 + low * 0.09;
+    canvas.span(x + from, y + dy, long, step === 3 && !isBand ? bright : light.sunny, part * (step === 1 ? 0.14 : step === 2 || isBand ? 0.3 : 1));
+  }
+}
+
+const RINGS = new Map<string, Run[]>();
+
+/** The rings of a sun of that size: outer 1, inner 2, and the sun itself 3 and 4. */
+function ringsOf(size: number, shape: number): Run[] {
+  const key = `${size} ${shape}`;
+  const known = RINGS.get(key);
+  if (known) return known;
+  const far = Math.ceil(size * 1.75);
+  const wide = Math.ceil(far * shape);
+  const made = runsOf(-wide, -far, wide, far, (dx, dy) => {
+    const at = Math.hypot(dx / shape, dy) / size;
+    return at > 1.75 ? 0 : at >= 1.32 ? 1 : at > 1 ? 2 : clamp(at * 0.5 + dy / size, 0, 1) > 0.42 ? 4 : 3;
+  });
+  if (RINGS.size > 8) RINGS.clear();
+  RINGS.set(key, made);
+  return made;
+}
+
+/** Pixels of the same step beside each other. */
+interface Run { x: number; y: number; long: number; step: number }
+
+/** A form that stays as it is, as runs: 0 is no part of it. */
+function runsOf(left: number, top: number, right: number, bottom: number, step: (x: number, y: number) => number): Run[] {
+  const runs: Run[] = [];
+  for (let y = top; y <= bottom; y++) {
+    for (let x = left; x <= right; ) {
+      const now = step(x, y);
+      const from = x;
+      while (++x <= right && step(x, y) === now);
+      if (now > 0) runs.push({ x: from, y, long: x - from, step: now });
+    }
+  }
+  return runs;
 }
 
 /** A shooting star now and then, and rarely somebody from far away. */
@@ -150,13 +255,7 @@ function drawBirds(canvas: Canvas, color: Color, time: number): void {
   const part = (time % 23) / 23;
   const x = canvas.width * (1.1 - part * 1.3);
   const y = canvas.height * (0.12 + 0.2 * chance(n, 61));
-  for (let one = 0; one < 5; one++) {
-    const [bx, by] = [Math.round(x + Math.abs(one - 2) * 5), Math.round(y + (one - 2) * 2.4)];
-    const up = Math.floor(time * 5 + one * 1.7) % 2;
-    canvas.set(bx, by, color, 0.8);
-    canvas.set(bx - 1, by - up, color, 0.8);
-    canvas.set(bx + 1, by - up, color, 0.8);
-  }
+  for (let one = 0; one < 5; one++) stamp(canvas, Math.round(x + Math.abs(one - 2) * 13), Math.round(y + (one - 2) * 6), GULL[Math.floor(time * 5 + one * 1.7) % 2]!, { "#": mix(color, 0xffffff, 0.4) });
 }
 
 /** A city far away, house by house. */
@@ -183,8 +282,42 @@ function drawClouds({ canvas, light, from, wide, scale, across, time }: View): v
     if (chance(n, 3) < 0.25) continue;
     const x = Math.round((n * apart + chance(n, 4) * 30) * across) - px;
     const y = Math.round(canvas.height * (0.12 + chance(n, 5) * 0.36));
-    puffs(canvas, x, y, (6 + chance(n, 6) * 5) * across, 2.7 * scale, () => light.cloud, 0.42);
+    drawCloud(canvas, x, y, (7 + chance(n, 6) * 6) * across, 3.4 * scale, light, n);
   }
+}
+
+/** Round tops on a flat ground: lit above, its own color, and in shadow below. */
+function drawCloud(canvas: Canvas, x: number, y: number, wide: number, tall: number, light: Light, n: number): void {
+  const sky = canvas.get(clamp(x, 0, canvas.width - 1), y);
+  const colors = [mix(sky, mix(light.cloud, 0xffffff, 0.35), 0.82), mix(sky, light.cloud, 0.56), mix(sky, light.cloud, 0.34)] as const;
+  for (const run of cloudOf(n, wide, tall, canvas.shape)) canvas.span(x + run.x, y + run.y, run.long, colors[run.step - 1]!);
+}
+
+const CLOUDS = new Map<string, Run[]>();
+
+/** The form of a cloud: it stays as it is while it passes, so it is made once. */
+function cloudOf(n: number, wide: number, tall: number, shape: number): Run[] {
+  const key = `${n} ${wide} ${tall} ${shape}`;
+  const known = CLOUDS.get(key);
+  if (known) return known;
+  const rounds = Array.from({ length: 5 }, (_, i) => {
+    const across = (i - 2) / 2.4;
+    return { x: across * wide, size: tall * (1.12 - Math.abs(across) * 0.72) * (0.8 + 0.4 * chance(n * 7 + i, 44)) };
+  });
+  const left = Math.ceil(wide * 1.2);
+  const made = runsOf(-left, -Math.ceil(tall * 1.5), left, 1, (dx, dy) => {
+    let step = 0;
+    for (const one of rounds) {
+      const [ox, oy] = [(dx - one.x) / shape / one.size, dy / one.size];
+      if (Math.hypot(ox * 0.82, oy) > 1) continue;
+      const own = Math.hypot(ox * 0.82 + 0.26, oy + 0.32) < 0.62 && oy < -0.3 ? 1 : oy > -0.22 ? 3 : 2;
+      step = step === 0 ? own : Math.min(step, own);
+    }
+    return step;
+  });
+  if (CLOUDS.size > 40) CLOUDS.clear();
+  CLOUDS.set(key, made);
+  return made;
 }
 
 function drawStream({ canvas, flight, across, from, light, time, y }: View): void {
@@ -199,12 +332,13 @@ function drawStream({ canvas, flight, across, from, light, time, y }: View): voi
     if (!here) continue;
     // It begins and ends softly.
     const fade = clamp(Math.min(at - stream.from + 6, stream.to + 6 - at) / 14, 0, 1) * strong;
-    canvas.column(x, y(here.y + here.half), y(here.y - here.half), color, 0.1 * fade);
     for (let line = -2; line <= 2; line++) {
       const height = here.y + (line / 2.2) * here.half + Math.sin(at / 11 + line * 2) * 0.5;
       const along = within(at - time * (46 + line * 5) + line * 31, 34);
       const part = along < 17 ? Math.sin((along / 17) * Math.PI) : 0;
-      canvas.set(x, y(height), color, (0.1 + 0.5 * part) * fade);
+      // A thin line that shows where the wind blows, and what it carries: in steps.
+      canvas.set(x, y(height), color, (part > 0.75 ? 0.85 : part > 0.4 ? 0.6 : part > 0 ? 0.38 : 0.16) * Math.min(1, fade));
+      if (part > 0.86) canvas.set(x, y(height) + 1, color, 0.6 * Math.min(1, fade));
     }
   }
 }
@@ -216,8 +350,10 @@ function drawGround(view: View): void {
   const px = Math.round(from * across);
   const dip = (color: Color) => mix(color, light.tint, light.dip);
   const make = (level: Level) => {
-    const soil = dip(level.land.ground);
-    return { level, grass: dip(level.land.grass), soil, rows: Uint32Array.from({ length: height }, (_, row) => shade(soil, 1.12 - Math.max(0, row / height - 0.55) * 1.1)) };
+    const [soil, grass] = [dip(level.land.ground), dip(level.land.grass)];
+    // From the crest of a wave down.
+    const water = [mix(grass, 0xffffff, 0.45), mix(soil, grass, 0.55), mix(soil, grass, 0.25), shade(soil, 1.1), shade(soil, 0.85)] as const;
+    return { level, grass, soil, water, rows: Uint32Array.from({ length: height }, (_, row) => shade(soil, 1.12 - Math.max(0, row / height - 0.55) * 1.1)) };
   };
   let paint = make(course.levelOf(from));
   for (let x = 0; x < canvas.width; x++) {
@@ -225,7 +361,7 @@ function drawGround(view: View): void {
     const metre = spot / across;
     const level = course.levelOf(metre);
     if (level !== paint.level) paint = make(level);
-    const { rows, grass, soil } = paint;
+    const { rows, grass, soil, water } = paint;
     const tall = course.ground(metre);
     const top = Math.max(0, y(tall));
     const above = course.ceiling(metre);
@@ -233,18 +369,15 @@ function drawGround(view: View): void {
     const own = inside && (inside.is === "tomb" || inside.is === "cave") ? inside.is : undefined;
     if (own) drawBehind(view, x, spot, Math.max(0, y(above)), top, own, inside!.part, dip);
     const peak = tall > 8.2 ? course.peaks.find((one) => Math.abs(metre - one.x) < one.half) : undefined;
-    if (peak) {
-      drawPeak(view, peak, { x, top, column: Math.round((metre - peak.x) * across), soil, grass }, dip);
-    } else {
+    if (!peak) {
       canvas.fill(x, top, rows);
       if (level.water) {
-        // Foam on the waves, and their glitter.
-        const wave = chance(Math.floor(spot / 3) + Math.floor(time * 2.4) * 7, 14);
-        canvas.set(x, top, mix(soil, grass, wave < 0.45 ? 0.85 : 0.35));
-        for (let row = top + 2; row < height; row += 2) if (chance(Math.floor((spot + row * 5) / 4) + Math.floor(time * 1.5 + row) * 3, 15) < 0.12) canvas.set(x, row, grass, 0.4);
-      } else {
-        canvas.set(x, top, grass);
+        const crest = top + (Math.sin(spot / 7 + time * 1.6) > 0.3 ? 0 : 1);
+        for (let row = crest; row < height; row++) canvas.set(x, row, water[row === crest ? 0 : row < crest + 3 ? 1 : row < crest + 6 ? 2 : row < crest + 11 ? 3 : 4]);
+        for (let row = crest + 4; row < height; row += 3) if (chance(Math.floor((spot + row * 7) / 9) + Math.floor(time * 1.5 + row) * 3, 15) < 0.13) canvas.set(x, row, grass, 0.65);
+        continue;
       }
+      canvas.set(x, top, grass);
     }
     const rock = inside ? y(above) : -1;
     if (own) {
@@ -256,57 +389,87 @@ function drawGround(view: View): void {
   }
 }
 
-const WALLS = [0x8a90a8, 0xa58a78, 0x6f8fa0, 0x9c8fae] as const;
+/** What is high, and in the way: each with a line around it. */
+function drawPeaks(view: View): void {
+  const { canvas, flight, across, from, wide, light, y } = view;
+  const { course } = flight;
+  const px = Math.round(from * across);
+  const dip = (color: Color) => mix(color, light.tint, light.dip);
+  for (const peak of course.peaks) {
+    if (peak.x + peak.half < from || peak.x - peak.half > from + wide) continue;
+    const { land } = course.levelOf(peak.x);
+    const [soil, grass] = [dip(land.ground), dip(land.grass)];
+    canvas.figure(() => {
+      for (let x = Math.max(0, Math.ceil((peak.x - peak.half) * across) - px); x < canvas.width && (px + x) / across < peak.x + peak.half; x++) {
+        const metre = (px + x) / across;
+        const tall = course.ground(metre);
+        if (tall > 8.2) paintPeak(view, peak, { x, top: Math.max(0, y(tall)), column: Math.round((metre - peak.x) * across), soil, grass }, dip);
+      }
+    });
+  }
+}
+
+const WALLS = [0x8a90a8, 0xb08a78, 0x6f93a8, 0xa294b8] as const;
 
 /** One column of something high. */
-function drawPeak({ canvas, light, scale, time }: View, { kind, x: at, height }: Peak, { x, top, column, soil, grass }: { x: number; top: number; column: number; soil: Color; grass: Color }, dip: (color: Color) => Color): void {
+function paintPeak({ canvas, light, scale, time, across }: View, { kind, x: at, height, half }: Peak, { x, top, column, soil, grass }: { x: number; top: number; column: number; soil: Color; grass: Color }, dip: (color: Color) => Color): void {
   const end = canvas.height;
+  const [left, right] = [column < -half * across + 2.5, column > half * across - 3];
   switch (kind) {
     case "tower": {
       const n = Math.round(at);
       const wall = dip(WALLS[n % WALLS.length]!);
-      const glass = shade(wall, 1.35);
+      const [bright, dark, glass] = [tone(wall, 1.1), tone(wall, -1.5), tone(wall, -2.6)];
+      const pane = within(column + 2, 7);
       for (let row = top; row < end; row++) {
-        const window = within(column, 3) !== 0 && (row - top) % 3 === 2;
-        const lit = window && light.night > 0.2 && chance(Math.floor(column / 3) * 7 + (row - top) * 3 + n, 16) < 0.55;
-        canvas.set(x, row, lit ? 0xffd98a : window ? glass : wall);
+        const down = row - top;
+        const along = (down - 5) % 7;
+        const window = down > 5 && pane < 4 && along >= 0 && along < 4 && !left && !right;
+        const lit = window && light.night > 0.2 && chance(Math.floor((column + 2) / 7) * 7 + Math.floor((down - 5) / 7) * 3 + n, 16) < 0.55;
+        canvas.set(x, row, down < 2 ? bright : down === 4 ? dark : lit ? (along === 0 ? 0xfff0c0 : 0xffd27a) : window ? (along + pane < 2 ? bright : glass) : left ? bright : right ? dark : wall);
       }
-      canvas.set(x, top, shade(wall, 1.5));
       // A light on the roof, for whoever flies here.
-      if (column === 0) {
-        canvas.set(x, top - 1, shade(wall, 0.7));
-        canvas.set(x, top - 2, Math.floor(time * 2 + n) % 2 === 0 ? 0xff4a3a : 0x7a2a2a);
-      }
+      if (column === 0 || column === 1) for (let up = 1; up <= 6; up++) canvas.set(x, top - up, up > 4 ? (Math.floor(time * 2 + n) % 2 === 0 ? 0xff4a3a : 0x7a2a2a) : dark);
       break;
     }
     case "pyramid": {
-      const color = shade(dip(0xe2b970), column > 0 ? 0.7 : 1);
-      for (let row = top; row < end; row++) canvas.set(x, row, row % 3 === 0 ? shade(color, 0.88) : color);
-      canvas.set(x, top, mix(color, 0xffffff, 0.3));
+      // Block by block, and in shadow on its right side.
+      const color = dip(0xe8c078);
+      const shadow = column > 0;
+      for (let row = top; row < end; row++) {
+        const line = Math.floor((end - row) / 5);
+        const joint = (end - row) % 5 === 0 || within(column + line * 4, 9) === 0;
+        canvas.set(x, row, tone(color, (shadow ? -1.8 : 0) + (row < top + 2 ? 1.2 : joint ? -0.8 : 0)));
+      }
       break;
     }
     case "mesa": {
       const strata = [0xd47a4c, 0xc4683e, 0xe09462, 0xb5583a].map(dip);
-      for (let row = top; row < end; row++) canvas.set(x, row, strata[Math.floor(row / (1.8 * scale)) % 4]!);
-      canvas.set(x, top, mix(grass, 0xffffff, 0.2));
+      for (let row = top; row < end; row++) {
+        const layer = Math.floor((row + Math.sin(column / 8) * 2.2) / (1.8 * scale));
+        const crack = chance(Math.floor(column / 2) * 3 + layer * 7, 17) < 0.09;
+        canvas.set(x, row, row < top + 2 ? mix(grass, 0xffffff, 0.25) : tone(strata[((layer % 4) + 4) % 4]!, crack ? -1.7 : left ? 0.9 : column > half * across * 0.45 ? -1.2 : 0));
+      }
       break;
     }
     case "rock":
     case "ice": {
-      const [light1, dark] = kind === "ice" ? [dip(0xd2ecfa), dip(0x8cc3e4)] : [dip(0x8d8a80), dip(0x69675f)];
+      const [bright, dark] = kind === "ice" ? [dip(0xdcf2fd), dip(0x86bde2)] : [dip(0x9b988e), dip(0x66645d)];
+      const between = mix(bright, dark, 0.5);
       for (let row = top; row < end; row++) {
-        // Broken faces, one lit and one not.
-        const face = Math.sin(column * 0.45 + row * 0.12 + at) + Math.sin(column * 0.17 - row * 0.31) * 0.8 + (column < 0 ? 0.7 : -0.7);
-        canvas.set(x, row, face > 0.5 ? light1 : face > -0.4 ? mix(light1, dark, 0.5) : dark);
+        // Broken faces with sharp edges: one lit, one not.
+        const lean = (row - top) * 0.32;
+        const [a, b] = [within(column + lean + at, 19), within(column - lean * 1.4 + at * 3, 27)];
+        const face = (a < 9 ? 1 : 0) + (b < 12 ? 1 : 0) + (column < 0 ? 0.5 : -0.5);
+        canvas.set(x, row, row < top + (kind === "ice" ? 3 : 2) ? (kind === "ice" ? 0xffffff : dip(0x9fc46a)) : face > 1.4 ? bright : face > 0.4 ? between : dark);
       }
-      canvas.set(x, top, kind === "ice" ? 0xffffff : dip(0x9fc46a));
       break;
     }
     default: {
-      const snow = canvas.height - 1 - Math.round((height * 0.72 + 2 * Math.sin(column * 0.6)) * scale);
-      const stone = shade(soil, column > 0 ? 0.86 : 1.06);
-      for (let row = top; row < end; row++) canvas.set(x, row, height > 17 && row < snow ? mix(0xffffff, light.tint, light.dip * 0.6 + (column > 0 ? 0.12 : 0)) : stone);
-      canvas.set(x, top, height > 17 ? mix(0xffffff, light.tint, light.dip * 0.5) : grass);
+      const snow = canvas.height - 1 - Math.round((height * 0.72 + 2 * Math.sin(column * 0.3)) * scale);
+      const stone = tone(soil, column > 0 ? -1 : 0.7);
+      const white = mix(0xffffff, light.tint, light.dip * 0.5 + (column > 0 ? 0.16 : 0));
+      for (let row = top; row < end; row++) canvas.set(x, row, height > 17 && row < snow ? white : row < top + 2 ? grass : stone);
     }
   }
 }
@@ -329,8 +492,8 @@ function drawProps(view: View): void {
     if (chance(n, 82) < 0.3 || Math.abs(within(n, SIGNS) - 9) < 3 || !isFree(3)) continue;
     const name = level.props[Math.floor(chance(n, 83) * level.props.length)]!;
     const at = x(metre);
-    if (at < -12 || at > canvas.width) continue;
-    drawProp(canvas, name, at, y(course.ground(metre + widthOfProp(name) / 2)) + (level.water ? 1 : 0), light.night, dip, time);
+    if (at < -26 || at > canvas.width) continue;
+    drawProp(canvas, name, at, y(course.ground(metre + widthOfProp(name) / 2 / view.across)) + (level.water ? 1 : 0), light.night, dip, time, n);
   }
 }
 

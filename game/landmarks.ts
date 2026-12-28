@@ -2,6 +2,7 @@
 // things on the ground. A landmark is a shape that is asked for the color at
 // a place in it, so that it is as sharp in every size.
 
+import { tone } from "./figures";
 import { mix, shade, type Canvas, type Color } from "./canvas";
 import { chance } from "./view";
 
@@ -9,9 +10,7 @@ export type Landmark =
   | "windmill" | "barn" | "church" | "bridge" | "spire" | "blocks" | "eiffel" | "arc" | "pyramid" | "sphinx" | "palms"
   | "ship" | "lighthouse" | "crane" | "mesa" | "archrock" | "empire" | "skyscraper" | "liberty" | "bigben" | "wheel"
   | "towerbridge" | "fuji" | "tokyotower" | "pagoda" | "torii" | "volcano" | "island" | "iceberg" | "cabin" | "rack" | "burning";
-export type Prop =
-  | "tree" | "pine" | "palm" | "cactus" | "cherry" | "bush" | "house" | "cow" | "sheep" | "lamp" | "camel" | "stone"
-  | "boat" | "buoy" | "duck" | "taxi" | "bus" | "phonebox" | "penguin" | "snowman" | "palmisland" | "rackprop";
+
 
 /** Added to a color: it shines by itself, at night too. */
 const LIT = 0x1000000;
@@ -151,37 +150,64 @@ const SHAPES: { readonly [name in Landmark]: Shape } = {
     },
   },
   ship: {
-    half: 15, tall: 10,
+    half: 15, tall: 11,
     paint: (x, up, n, night) => {
-      if (up < 0.3) return x > -1 + (0.3 - up) * 0.4 && x < 0.95 ? (up < 0.08 ? 0xa83a34 : 0x2f4258) : undefined;
-      if (x > 0.62 && x < 0.86) return up < 0.95 ? (up > 0.74 && up < 0.84 ? (night > 0.3 ? WINDOW : 0x5a7f9a) : 0xf1f1ec) : undefined;
-      if (x < -0.82 || x > 0.58) return undefined;
-      const [column, row] = [Math.floor((x + 1) * 6), Math.floor((up - 0.3) * 7)];
+      const hull = -0.97 + (0.3 - up) * 0.55;
+      if (up < 0.3) return x > hull && x < 0.95 ? (up < 0.07 ? 0xb8453c : up > 0.25 ? 0x5b7390 : 0x34495f) : undefined;
+      if (x > 0.62 && x < 0.88) {
+        if (up > 0.9) return Math.abs(x - 0.75) < 0.05 ? 0xe0533f : undefined;
+        if (up > 0.86) return 0xffffff;
+        if (up > 0.68 && up < 0.8) return Math.floor(x * 34) % 3 === 0 ? 0xe9e6ee : night > 0.1 ? WINDOW : 0x5a7f9a;
+        return x > 0.8 ? 0xc9c3d4 : 0xf4f1f2;
+      }
+      if (x < -0.84 || x > 0.58) return undefined;
+      const [column, row] = [Math.floor((x + 0.84) * 5), Math.floor((up - 0.3) * 6.5)];
       if (row > 1 + 2 * chance(n + column, 4)) return undefined;
       const box = [0xd8503f, 0x3f8fc8, 0xf0b23c, 0x4fa56a, 0xe88a4a][Math.floor(chance(column * 5 + row * 11 + n, 6) * 5)]!;
-      return (x + 1) * 6 - column < 0.12 ? shade(box, 0.6) : box;
+      const [inX, inY] = [(x + 0.84) * 5 - column, (up - 0.3) * 6.5 - row];
+      return inX > 0.86 || inY < 0.2 ? shade(box, 0.62) : inY > 0.75 ? shade(box, 1.18) : box;
     },
   },
   lighthouse: {
-    half: 5, tall: 22, moves: "always",
+    half: 6, tall: 23, moves: "always",
     paint: (x, up, n, night, time) => {
-      if (up < 0.14) return Math.abs(x) < 1 - up * 3.5 ? 0x6f7a80 : undefined;
-      if (up < 0.8) return Math.abs(x) < 0.44 - up * 0.2 ? (Math.floor(up * 8.5) % 2 === 0 ? 0xd8433f : 0xf7f3ea) : undefined;
-      if (up < 0.9) return Math.abs(x) < 0.24 ? (night > 0.1 && Math.sin(time * 1.8 + n) > 0 ? 0xfff7c0 + LIT : 0xbfe0ea) : undefined;
-      return Math.abs(x) < 0.3 * (1 - (up - 0.9) / 0.1) ? 0xb8362f : undefined;
+      if (up < 0.07) return Math.abs(x) < 0.95 - up * 3 ? (up > 0.05 ? 0x9a93a8 : 0x6f6a86) : undefined;
+      const wide = 0.42 - up * 0.2;
+      if (up < 0.76) {
+        if (Math.abs(x) > wide) return undefined;
+        if (up < 0.15 && Math.abs(x) < 0.1) return 0x4a3048;
+        const red = Math.floor((up - 0.07) * 8.7) % 2 === 0;
+        const step = x > wide * 0.4 ? -1.6 : x < -wide * 0.55 ? 1 : 0;
+        return tone(red ? 0xe0483f : 0xfdf6ee, step);
+      }
+      if (up < 0.79) return Math.abs(x) < 0.4 ? 0x4a4460 : undefined;
+      if (up < 0.89) return Math.abs(x) < 0.22 ? (Math.abs(x) > 0.17 ? 0x4a4460 : Math.sin(time * 1.8 + n) > -0.4 ? 0xfff3b0 + LIT : 0xbfe0ea) : undefined;
+      if (up < 0.97) return Math.abs(x) < 0.34 * (1 - (up - 0.89) / 0.1) ? 0xc23a3a : undefined;
+      return Math.abs(x) < 0.05 ? 0x4a4460 : undefined;
     },
   },
   crane: {
-    half: 11, tall: 18,
+    half: 13, tall: 20,
     paint: (x, up, n) => {
-      const color = n % 2 === 0 ? 0xe8963a : 0x4a90c4;
-      if (Math.abs(x - 0.1) < 0.05 || Math.abs(x - 0.6) < 0.05) return up < 0.66 ? color : undefined;
-      if (up > 0.6 && up < 0.68) return color;
-      if (Math.abs(up - 0.3) < 0.025 && x > 0.1 && x < 0.6) return color;
-      if (Math.abs(x - 0.35) < 0.05 && up >= 0.68 && up < 0.98) return color;
-      if (up > 0.68 && Math.abs(up - (0.98 - Math.abs(x - 0.35) * 0.23)) < 0.02) return shade(color, 0.75);
-      if (Math.abs(x + 0.7) < 0.02 && up > 0.36 && up < 0.6) return 0x3b3f55;
-      return Math.abs(x + 0.7) < 0.14 && up > 0.24 && up <= 0.36 ? 0xd8503f : undefined;
+      const color = n % 2 === 0 ? 0xf09a3c : 0x4f95d0;
+      const dark = tone(color, -1.8);
+      const line = (x1: number, y1: number, x2: number, y2: number, wide: number) => {
+        const part = (x - x1) / (x2 - x1);
+        return part >= 0 && part <= 1 && Math.abs(up - (y1 + (y2 - y1) * part)) < wide;
+      };
+      // Its legs, crossed below, on a rail.
+      if (up < 0.03) return x > 0.02 && x < 0.76 ? 0x4a4460 : undefined;
+      if (Math.abs(x - 0.12) < 0.045 || Math.abs(x - 0.64) < 0.045) if (up < 0.62) return x > 0.4 ? dark : color;
+      if (line(0.12, 0.08, 0.64, 0.34, 0.016) || line(0.12, 0.34, 0.64, 0.08, 0.016) || (Math.abs(up - 0.36) < 0.018 && x > 0.12 && x < 0.64)) return dark;
+      // The boom: two beams with a zigzag between them.
+      if (x > -0.98 && x < 0.98 && up > 0.6 && up < 0.7) return up > 0.65 ? color : dark;
+      if (Math.abs(x - 0.38) < 0.04 && up >= 0.7 && up < 0.97) return color;
+      if (line(-0.86, 0.7, 0.38, 0.965, 0.018) || line(0.38, 0.965, 0.94, 0.7, 0.02)) return dark;
+      if (up >= 0.97) return Math.abs(x - 0.38) < 0.03 ? 0xff5a4a + LIT : undefined;
+      if (x > 0.24 && x < 0.42 && up > 0.46 && up < 0.6) return x < 0.31 ? 0xbfe6f4 : 0xf4f1f2;
+      if (Math.abs(x + 0.62) < 0.012 && up > 0.4 && up < 0.6) return 0x3a3450;
+      if (Math.abs(x + 0.62) < 0.17 && up > 0.26 && up <= 0.4) return up > 0.375 ? 0xff8a6b : Math.floor((x + 1) * 26) % 3 === 0 ? 0xa83440 : 0xd8503f;
+      return undefined;
     },
   },
   mesa: {
@@ -382,7 +408,11 @@ export function drawLandmark(
   for (let dx = Math.max(-wide, -x); dx <= Math.min(wide, canvas.width - 1 - x); dx++) {
     for (let dy = 0, at = (dx + wide) * high; dy < high; dy++, at++) {
       const cell = cells[at]!;
-      if (cell > 0) canvas.set(x + dx, foot - dy, shown[cell - 1]!);
+      if (cell === 0) continue;
+      // Light along its left side and from above, shadow along its right.
+      const lit = dx === -wide || cells[at - high] === 0 || (dy === high - 1 || cells[at + 1] === 0);
+      const dim = dx === wide || cells[at + high] === 0;
+      canvas.set(x + dx, foot - dy, dim ? tone(shown[cell - 1]!, -1.3) : lit ? tone(shown[cell - 1]!, 0.9) : shown[cell - 1]!);
     }
   }
 }
@@ -424,58 +454,4 @@ export function paintOne(name: Landmark, wide: number, high: number, n: number, 
     }
   }
   return { colors, cells };
-}
-
-// Small things on the ground, as pictures: a sign for each pixel.
-
-const INKS: { readonly [sign: string]: Color } = {
-  g: 0x4f9a45, G: 0x3b7a3a, t: 0x7a5434, w: 0xffffff, k: 0x23262f, r: 0xd8433f, y: 0xffcf3a, o: 0xff9a2e, b: 0x3f8fd0,
-  s: 0xe3cfa8, h: 0xc4553f, p: 0xf7a8c8, P: 0xe883ae, n: 0x8a8f98, N: 0x6a6f78, c: 0xb98a58, C: 0x8f6a40, i: 0xdff0fa, l: 0x5fbf6a,
-  z: 0x3a3f52, a: 0x9ad4ff,
-};
-/** These shine at night. */
-const LIGHTS: { readonly [sign: string]: Color } = { L: 0xffe08a, R: 0xff5a4a, E: 0x5fff9a };
-const PROPS: { readonly [name in Prop]: readonly string[] } = {
-  tree: [".gg.", "gggG", "ggGG", ".gG.", ".tt."],
-  pine: ["..w..", "..G..", ".wGG.", ".GGG.", "wGGGG", "GGGGG", "..t.."],
-  palm: ["g.g.g", ".ggg.", "g.tgg", "..t..", "..t..", "..t.."],
-  cactus: ["..g..", "g.g..", "g.g.g", "ggg.g", "..ggg", "..g.."],
-  cherry: [".ppp.", "pPppp", "ppPpP", ".pPp.", "..t..", "..t.."],
-  bush: [".gg.", "ggGG"],
-  house: [".hhhh.", "hhhhhh", "sLssas", "ssstss"],
-  cow: ["......kk", ".wkkwwkw", "wwkwwww.", ".w.w.w.."],
-  sheep: [".www..", "wwwwkk", "wwww..", ".k.k.."],
-  lamp: ["LL", "k.", "k.", "k.", "k."],
-  camel: ["...c...cc", "..ccc..c.", ".ccccccc.", ".cc.cc...", ".c...c..."],
-  stone: [".nn.", "nnNN"],
-  boat: ["...w...", "..ww...", ".wwww..", "...t...", "hhhhhhh", ".hhhhh."],
-  buoy: ["R", "r", "w", "r"].map((row) => `.${row}.`).concat("rrr"),
-  duck: ["..yy..", "..ykoo", "y.yy..", "yyyyy.", ".yyyy."],
-  taxi: ["...L...", ".yayay.", "yyyyyyy", "ykyyyky"],
-  bus: ["rrrrrrrr", "raararar", "rrrrrrrr", "raararar", "rrrrrrrL", ".kr..rk."],
-  phonebox: ["rrr", "rLr", "rLr", "rar", "rrr"],
-  penguin: [".k..", "kwo.", "kww.", "kww.", ".oo."],
-  snowman: [".kk.", ".ww.", "wwow", ".ww.", "wwww", "wwww"],
-  palmisland: ["..g.g..", ".ggggg.", "..gt.g.", "...t...", ".sssss.", "sssssss"],
-  rackprop: ["zzzz", "zERz", "zEEz", "zREz", "zEEz", "zzzz"],
-};
-
-export function drawProp(canvas: Canvas, name: Prop, x: number, foot: number, night: number, dip: (color: Color) => Color, time: number): void {
-  const rows = PROPS[name];
-  // On water they go up and down.
-  const bobs = name === "boat" || name === "buoy" || name === "duck" ? Math.round(Math.sin(time * 1.6 + x * 0.02) * 0.8) : 0;
-  for (let row = 0; row < rows.length; row++) {
-    const line = rows[row]!;
-    for (let column = 0; column < line.length; column++) {
-      const sign = line[column]!;
-      const light = LIGHTS[sign];
-      const ink = INKS[sign];
-      const color = light !== undefined ? (night > 0.3 || name === "rackprop" ? light : dip(shade(light, 0.8))) : ink === undefined ? undefined : dip(ink);
-      if (color !== undefined) canvas.set(x + column, foot - rows.length + 1 + row + bobs, color);
-    }
-  }
-}
-
-export function widthOfProp(name: Prop): number {
-  return PROPS[name][0]!.length;
 }

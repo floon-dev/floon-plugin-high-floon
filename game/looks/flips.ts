@@ -71,12 +71,14 @@ function drawHole({ canvas, x: across, y: up, scale, time }: View, x: number, y:
   if (at.x < -14 || at.x > canvas.width + 14) return;
   const tall = (PORTAL + 0.6) * scale;
   const wide = tall * 0.42 * canvas.shape;
+  canvas.figure(() => {
   for (let dy = -Math.ceil(tall); dy <= tall; dy++) {
     for (let dx = -Math.ceil(wide); dx <= wide; dx++) {
       const far = Math.sqrt((dx / wide) ** 2 + (dy / tall) ** 2);
       if (far > 1) continue;
       const turns = Math.sin(Math.atan2(dy / tall, dx / wide) * 3 + far * 9 - time * (draws ? 9 : -9));
-      canvas.set(at.x + dx, at.y + dy, far > 0.78 ? mix(color, 0xffffff, 0.35 + 0.35 * turns) : mix(0x0a0a1e, color, 0.25 + 0.3 * turns * far), part);
+      canvas.set(at.x + dx, at.y + dy, far > 0.78 ? mix(color, 0xffffff, 0.35 + 0.35 * turns) : mix(0x0a0a1e, color, 0.25 + 0.3 * turns * far));
     }
   }
+  }, { part });
 }

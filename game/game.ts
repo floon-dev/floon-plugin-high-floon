@@ -14,16 +14,18 @@ import { canFly, ENDLESS, owed, reached, type Medal, type Progress } from "./rec
 import { Scene } from "./scene";
 import { drawControls } from "./screens/controls";
 import { drawMap, stepOf } from "./screens/map";
+import { drawNext } from "./screens/next";
 import { drawOffers } from "./screens/offers";
 import { drawPause, waitingIn, type Pause } from "./screens/pauses";
 import { Postcards } from "./screens/postcards";
 import { drawArrival, drawFall, type Ending } from "./screens/results";
 import { drawTitle } from "./screens/title";
 import { colorOf, DIM, GOLD, GOOD } from "./screens/ui";
+import type { Picture } from "./terminal";
 import { STEP } from "./time";
 import { offer, type Upgrade } from "./upgrades";
 
-type Mode = "title" | "keys" | "map" | "fly" | "pick" | "pause" | "count" | "over" | "won";
+type Mode = "title" | "keys" | "map" | "fly" | "pick" | "pause" | "count" | "over" | "won" | "next";
 
 /** How long a tap burns, and a key held down until it repeats again. */
 const TAP = 0.21;
@@ -48,6 +50,8 @@ export class Game {
   mode: Mode = "title";
   flight: Flight;
   done = false;
+  /** The squares that suit the terminal, as long as nobody chose others. */
+  suits: Picture = "coarse";
   /** What was reached could not be kept. */
   unsaved = false;
   private scene = new Scene();
@@ -97,6 +101,10 @@ export class Game {
   private shown(): Flight {
     const { level } = this.progress;
     return new Flight(this.seed(), level === ENDLESS ? {} : { level });
+  }
+
+  get picture(): Picture {
+    return this.progress.picture ?? this.suits;
   }
 
   private get balloon(): Balloon {
@@ -155,6 +163,10 @@ export class Game {
         if (key === "down") this.look();
         if (key === "left" || key === "right") this.choose(key === "left" ? -1 : 1);
         if (key === "boost") this.turn("keys");
+        if (key === "picture") {
+          this.progress.picture = this.picture === "fine" ? "coarse" : "fine";
+          this.save();
+        }
         break;
       case "keys":
         if (goes || key === "back" || key === "boost") this.turn("title");
@@ -208,7 +220,14 @@ export class Game {
         break;
       case "won":
         if (this.clock - this.since < 1.6 || repeats) break;
-        if (goes) this.start(key);
+        if (goes && !this.offerGains()) this.show("next");
+        if (key === "down") this.look();
+        if (key === "back") this.title();
+        break;
+      case "next":
+        // It starts on purpose only, not with a W that is still tapped.
+        if (this.clock - this.since < 0.4 || repeats) break;
+        if (key === "take" || pauses) this.start(key);
         if (key === "down") this.look();
         if (key === "back") this.title();
     }
@@ -220,8 +239,8 @@ export class Game {
     const does = flies ? undefined : this.links.find((one) => x >= one.x && x < one.x + one.wide && row >= one.row && row < one.row + one.tall)?.does;
     if (typeof does === "string") return this.key(does);
     if (does === undefined) {
-      // Beside the cards of a choice nothing is chosen.
-      if (this.mode !== "map" && this.mode !== "pick") this.key("hold");
+      // Beside the cards of a choice nothing is chosen, and no level starts.
+      if (this.mode !== "map" && this.mode !== "pick" && this.mode !== "next") this.key("hold");
       return;
     }
     // One of the cards: a click marks it, another one takes it.
@@ -242,7 +261,7 @@ export class Game {
       upgrades[one.id] = (upgrades[one.id] ?? 0) + 1;
       this.gains = undefined;
       this.save();
-      return this.start(key);
+      return this.show("next");
     }
     this.scene.say(one.title, GOOD, 1.2);
     this.flight.take(n);
@@ -270,7 +289,7 @@ export class Game {
     this.show("title");
   }
 
-  private show(mode: "map" | "title"): void {
+  private show(mode: "map" | "title" | "next"): void {
     this.flight = this.shown();
     this.scene = new Scene();
     this.turn(mode);
@@ -327,7 +346,7 @@ export class Game {
 
   /** Whether nothing has to move: it pauses, nobody looks, or nobody has touched it for long. */
   get rests(): boolean {
-    const long = this.mode === "title" || this.mode === "keys" || this.mode === "map" || this.mode === "over" || this.mode === "won";
+    const long = this.mode === "title" || this.mode === "keys" || this.mode === "map" || this.mode === "over" || this.mode === "won" || this.mode === "next";
     return this.mode === "pause" || (long && (!this.isSeen || this.clock - this.lastKey > 25));
   }
 
@@ -364,17 +383,22 @@ export class Game {
     this.turn("count");
   }
 
+  /** Lets the user choose what a boss left, if they have not yet. */
+  private offerGains(): boolean {
+    const { progress } = this;
+    if (owed(progress) === 0 || progress.level === ENDLESS) return false;
+    const offers = offer(Math.random, (id) => progress.upgrades[id] ?? 0);
+    if (offers.length === 0) return false;
+    this.gains = offers;
+    this.marked = Math.min(1, offers.length - 1);
+    this.turn("pick");
+    return true;
+  }
+
   /** Sets off: right before the boss, if that was reached; `anew` from the start. */
   private start(key: Key, anew = false): void {
+    if (this.offerGains()) return;
     const { progress } = this;
-    if (owed(progress) > 0 && progress.level !== ENDLESS) {
-      const offers = offer(Math.random, (id) => progress.upgrades[id] ?? 0);
-      if (offers.length > 0) {
-        this.gains = offers;
-        this.marked = Math.min(1, offers.length - 1);
-        return this.turn("pick");
-      }
-    }
     const { level, upgrades } = progress;
     if (anew) this.forgetBoss(level);
     this.flight = new Flight(this.seed(), level === ENDLESS ? { record: progress.best } : { level, upgrades, atBoss: this.isAtBoss(level) });
@@ -450,6 +474,7 @@ export class Game {
       case "title":
       case "keys":
       case "map":
+      case "next":
       case "won":
         this.run(seconds, () => {
           // It only shows itself: nothing happens to it.
@@ -524,8 +549,9 @@ export class Game {
   draw(canvas: Canvas): void {
     canvas.links.length = 0;
     this.links = canvas.links;
-    if (isTooSmall(canvas)) return drawTooSmall(canvas);
+    if (isTooSmall(canvas)) return drawTooSmall(canvas.coarse);
     if (this.mode === "map") return this.drawLevels(canvas);
+    if (this.mode === "next") return this.drawStop(canvas);
     const { agents } = this.status;
     const friends = agents
       .filter((one) => one.state !== "idle")
@@ -543,8 +569,8 @@ export class Game {
       if (this.scene.dark > 0.45 && this.mode === "fly" && Math.floor(this.clock * 5) % 2 === 0) drawAlarm(canvas, this.flight);
     }
     drawAgents(canvas, agents, flies);
-    this.drawOver(canvas);
-    if (this.unsaved && !flies) canvas.center(canvas.rows - 2, "  Your progress could not be saved  ", { back: 0x8a2f3a, bold: true });
+    this.drawOver(canvas.coarse);
+    if (this.unsaved && !flies) this.drawUnsaved(canvas);
   }
 
   /** What each mode shows over the flight. */
@@ -553,7 +579,7 @@ export class Game {
     const { progress, flight } = this;
     switch (this.mode) {
       case "title":
-        return drawTitle(canvas, progress, this.balloon, this.clock);
+        return drawTitle(canvas, progress, { balloon: this.balloon, picture: this.picture }, this.clock);
       case "keys":
         canvas.each((color) => shade(color, 0.5));
         return drawControls(canvas);
@@ -580,7 +606,19 @@ export class Game {
   /** The overview, over the land of the marked level. */
   private drawLevels(canvas: Canvas): void {
     this.scene.draw(canvas, this.flight, undefined, [], false, this.rest);
-    drawMap(canvas, this.progress, this.balloon, this.postcards, this.clock);
+    drawMap(canvas.coarse, this.progress, this.balloon, this.postcards, this.clock);
+  }
+
+  /** The level that is open now, over its land. */
+  private drawStop(canvas: Canvas): void {
+    this.scene.draw(canvas, this.flight, undefined, [], false, this.rest);
+    canvas.clearText();
+    drawNext(canvas.coarse, this.progress);
+    if (this.unsaved) this.drawUnsaved(canvas);
+  }
+
+  private drawUnsaved(canvas: Canvas): void {
+    canvas.center(canvas.rows - 2, "  Your progress could not be saved  ", { back: 0x8a2f3a, bold: true });
   }
 
   private get invites(): string {

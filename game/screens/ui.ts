@@ -66,7 +66,7 @@ export interface Button {
 }
 
 /** What a click on a key's name does. */
-const PRESSES: { readonly [name: string]: Key } = { Space: "take", S: "down", E: "boost", Q: "quit", "A D": "right" };
+const PRESSES: { readonly [name: string]: Key } = { Space: "take", S: "down", E: "boost", Q: "quit", G: "picture", "A D": "right" };
 
 /** A click on `area` is as good as the key with this name. */
 export function pressable(canvas: Canvas, area: Area, name: string): void {
@@ -92,24 +92,26 @@ function wideOf({ key, says }: Button): number {
 
 /** Keys with what they do, side by side in the middle of `area`; in more rows where they have no room. Says how many. */
 export function buttons(canvas: Canvas | undefined, { x, row, wide }: Omit<Area, "tall">, all: readonly Button[], back = BOX): number {
+  // A little closer together, before one of them has a row to itself.
+  const apart = all.reduce((sum, one) => sum + wideOf(one) + 3, -3) > wide ? 2 : 3;
   const rows: Button[][] = [[]];
-  let used = -3;
+  let used = -apart;
   for (const one of all) {
-    if (used + 3 + wideOf(one) > wide && rows.at(-1)!.length > 0) {
+    if (used + apart + wideOf(one) > wide && rows.at(-1)!.length > 0) {
       rows.push([]);
-      used = -3;
+      used = -apart;
     }
     rows.at(-1)!.push(one);
-    used += 3 + wideOf(one);
+    used += apart + wideOf(one);
   }
   if (canvas) {
     rows.forEach((line, n) => {
-      let at = x + Math.max(0, Math.floor((wide - line.reduce((sum, one) => sum + wideOf(one) + 3, -3)) / 2));
+      let at = x + Math.max(0, Math.floor((wide - line.reduce((sum, one) => sum + wideOf(one) + apart, -apart)) / 2));
       for (const one of line) {
         const cap = key(canvas, at, row + n, one.key, one.main);
         pressable(canvas, { x: at, row: row + n, wide: wideOf(one), tall: 1 }, one.key);
         canvas.text(at + cap + 1, row + n, one.says, { color: one.main ? 0xffffff : DIM, back, bold: one.main });
-        at += wideOf(one) + 3;
+        at += wideOf(one) + apart;
       }
     });
   }
@@ -208,5 +210,5 @@ export function roomIn(canvas: Canvas, most: number): number {
 
 /** A dark row, for text on it. */
 export function darken(canvas: Canvas, row: number): void {
-  for (let x = 0; x < canvas.width; x++) canvas.column(x, row * 2, row * 2 + 1, 0x0b1020, 0.62);
+  for (let x = 0; x < canvas.width; x++) canvas.column(x, row * canvas.perRow, row * canvas.perRow + canvas.perRow - 1, 0x0b1020, 0.62);
 }

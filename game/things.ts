@@ -2,7 +2,10 @@
 // and the storm that follows.
 
 import { drawBalloon } from "./balloons";
-import { BIRDS, BUGS, PLANES } from "./creatures";
+import { CHUTE, CUP, DUCK, PARCEL, SACK, SMALLSTAR, STAR, stamp, tone } from "./figures";
+import { moonlit, place } from "./art";
+import { BIRDS, PLANES, type BugKind } from "./creatures";
+import { BIRD_AT, birdArt, BUG_AT, BUG_EYE, bugArt, PLANE_AT, planeArt } from "./flyers";
 import { BOSS, LOADS, seen, STAYS, type Boss } from "./boss";
 import { mix, shade, type Color } from "./canvas";
 import { SIZE, type Gift, type Hazard, type Ring } from "./course";
@@ -15,7 +18,10 @@ import { drawBarrel } from "./looks/climb";
 import { drawHat } from "./looks/hats";
 import { drawSnowball } from "./looks/ice";
 import { clamp, DOWN, UP } from "./space";
-import { chance, disc, puffs, sprite, within, type View } from "./view";
+import { chance, disc, puffs, within, type View } from "./view";
+
+/** `Math.hypot` takes several times as long. */
+const length = (a: number, b: number) => Math.sqrt(a * a + b * b);
 
 /** An agent, as a balloon far away. */
 export interface Friend {
@@ -35,6 +41,11 @@ export function drawFriends({ canvas, scale, time, light }: View, friends: Frien
 }
 
 export function drawHazard(view: View, one: Hazard): void {
+  if (one.kind === "rain" || one.kind === "storm" || one.kind === "bar") return paintHazard(view, one);
+  view.canvas.figure(() => paintHazard(view, one));
+}
+
+function paintHazard(view: View, one: Hazard): void {
   const { canvas, flight, light, scale, across, time, rest } = view;
   // Where it is by now, and not where it was at the last step.
   const x = one.kind === "shot" && !one.thrown ? view.near(one.x, one.speed.x) : one.thrown ? view.near(one.x, one.thrown.x) : view.x(one.x);
@@ -50,31 +61,24 @@ export function drawHazard(view: View, one: Hazard): void {
     case "bar":
       return drawOwn(view, one, x, y);
     case "bug": {
-      const { looks, colors } = BUGS[one.is];
-      const blinks = Math.floor(time * 6 + one.phase) % 2 === 0;
-      const body = mix(colors["#"]!, 0xffffff, light.night * 0.25);
-      sprite(canvas, x - 3, y - 3, looks[Math.floor(within(time * 16 + one.phase, looks.length))]!, { ...colors, "#": body, e: blinks ? 0xff3b5c : 0xffffff });
+      drawBug(view, one.is, x, y, one.phase);
       break;
     }
     case "shot": {
-      if (one.homes) return sprite(canvas, x - 3, y - 3, BUGS.beetle.looks[Math.floor(time * 16) % 2]!, { "#": 0xff7a4a, w: 0xffe9d0, e: 0xffffff, t: 0x8a2a1c, l: 0x5a1c14 });
+      if (one.homes) return drawBug(view, "firebug", x, y, 0);
       if (one.cold) return drawSnowball(view, x, y);
       if (one.barrel) return drawBarrel(view, x, y);
-      const size = SIZE.shot * scale;
-      const glow = Math.floor(time * 20) % 2 === 0 ? 0xff5a3c : 0xff9a3c;
-      disc(canvas, x, y, size, glow, 1, 2);
-      canvas.set(x, y, 0xffffff);
+      ball(view, x, y, SIZE.shot * scale, Math.floor(time * 20) % 2);
       break;
     }
     case "goose": {
-      const { looks, beats, colors } = BIRDS[one.is];
-      const body = mix(flight.course.levelOf(one.x).flies.color, 0xb9c4dc, light.night * 0.6);
-      sprite(canvas, x - 4, y - 3, looks[[0, 1, 2, 1][Math.floor(time * beats + one.phase) % 4]!]!, { ...colors, "#": body });
+      const pose = ([0, 1, 2, 1] as const)[Math.floor(time * BIRDS[one.is].beats + one.phase) % 4]!;
+      place(canvas, birdArt(one.is, pose), x - BIRD_AT.x, y - BIRD_AT.y, moonlit(light.night), 1, light.night);
       break;
     }
     case "turbine": {
       const white = mix(0xf6f8fc, 0x8fa0c4, light.night * 0.7);
-      canvas.column(x, y, view.y(flight.course.ground(one.x)), shade(white, 0.86));
+      for (const dx of [-1, 0, 1]) canvas.column(x + dx, y, view.y(flight.course.ground(one.x)), shade(white, dx < 0 ? 1 : dx > 0 ? 0.72 : 0.88));
       // In a city it is what everybody waits for.
       if (flight.course.levelOf(one.x).peaks === "tower") {
         for (let dot = 0; dot < 8; dot++) {
@@ -96,13 +100,14 @@ export function drawHazard(view: View, one: Hazard): void {
         };
         for (let far = 0; far <= SIZE.blades * scale; far += 0.5) {
           dot(far, 0);
+          if (arms === 3) { dot(far, 0.8); if (far < SIZE.blades * scale * 0.6) dot(far, -0.8); }
           if (arms === 8 && far > SIZE.blades * scale * 0.55) dot(far, 1.1);
           // The small twigs of a flake.
           const twig = SIZE.blades * scale * 0.62 - far;
           if (arms === 6 && twig >= 0 && twig < 2.5) for (const side of [-1, 1]) dot(far + twig * 1.6, side * twig);
         }
       }
-      canvas.set(x, y, 0xe8504a);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) canvas.set(x + dx, y + dy, dx + dy < 0 ? 0xff8a6b : 0xe0443f);
       break;
     }
     case "rain": {
@@ -136,6 +141,15 @@ export function drawHazard(view: View, one: Hazard): void {
   }
 }
 
+function drawBug({ canvas, light, time }: View, is: BugKind, x: number, y: number, phase: number): void {
+  const wings = Math.floor(within(time * 16 + phase, 2)) === 0 ? 0 : 1;
+  place(canvas, bugArt(is, wings), x - BUG_AT.x, y - BUG_AT.y, moonlit(light.night), 1, light.night);
+  // An eye that blinks: it is what one sees of it at night.
+  const [dx, dy] = BUG_EYE[is] ?? [3, 9];
+  const eye = Math.floor(time * 6 + phase) % 2 === 0 ? 0xff3b5c : 0xffffff;
+  for (const a of [0, 1]) for (const b of [0, 1]) canvas.set(x - BUG_AT.x + dx + a, y - BUG_AT.y + dy + b, eye);
+}
+
 function drawBolt({ canvas, flight, time }: View, one: Hazard, x: number, top: number, bottom: number): void {
   let at = x;
   const kind = Math.floor((flight.time + ("phase" in one ? (one.phase ?? 0) : 0)) / STORM.every);
@@ -150,36 +164,30 @@ function drawBolt({ canvas, flight, time }: View, one: Hazard, x: number, top: n
   }
 }
 
-function drawPlane({ canvas, time, flight }: View, one: Hazard & { kind: "plane" }, x: number, y: number): void {
+function drawPlane({ canvas, time, flight, light }: View, one: Hazard & { kind: "plane" }, x: number, y: number): void {
   // Known before it is seen.
   if (x > canvas.width - 2) {
     const near = one.x < flight.x + 185;
     if (near && Math.floor(time * 6) % 2 === 0) canvas.text(canvas.columns - 4, Math.floor(y / 2), " ◀!", { color: 0xffffff, back: 0xd8433f, bold: true });
     return;
   }
-  const { looks, colors, up, has } = PLANES[one.is];
-  sprite(canvas, x - 2, y - up, looks[Math.floor(time * 14) % looks.length]!, colors);
-  if (has === "propeller") canvas.column(x - 3, y - 2 + (Math.floor(time * 20) % 2), y + 1 - (Math.floor(time * 20) % 2), 0xffffff, 0.8);
-  if (has === "fire") for (let n = 0; n < 3 + (Math.floor(time * 24) % 3); n++) canvas.set(x + 9 + n, y, n < 2 ? 0xfff3b0 : 0xff8a2e, 1 - n / 7);
+  const { has } = PLANES[one.is];
+  place(canvas, planeArt(one.is, Math.floor(time * 14) % 2 === 0 ? 0 : 1), x - PLANE_AT.x, y - PLANE_AT.y, moonlit(light.night), 1, light.night);
+  if (has === "propeller") canvas.column(x - (one.is === "seaplane" ? 10 : 12), y - 3 + (Math.floor(time * 20) % 2) * 2, y + 3 - (Math.floor(time * 20) % 2) * 2, 0xffffff, 0.8);
+  if (has === "fire") for (let n = 0; n < 6 + (Math.floor(time * 24) % 3) * 2; n++) for (let side = -1; side <= 1; side++) if (n < 7 || side === 0) canvas.set(x + 13 + n, y + side, n < 3 ? 0xfff3b0 : n < 6 ? 0xffb03c : 0xf2553a);
   if (one.thrown) return;
-  if (has !== "fire") for (const dx of [9, 10]) canvas.set(x + dx, y - 1, 0x555555);
-  canvas.text(x + 11, Math.floor(y / 2), ` ${one.text} `, { color: 0xb3262b, back: 0xfff8ea, bold: true });
+  if (has !== "fire") for (let dx = 15; dx <= 19; dx++) canvas.set(x + dx, y - 1, 0x4a4458);
+  { const said = ` ${one.text} `; canvas.text(x + 20 + said.length / 2, Math.floor(y / 2), said, { color: 0xb3262b, back: 0xfff8ea, bold: true }); }
 }
 
 export function drawStar({ canvas, x: across, y: up, time }: View, x: number, y: number, big: boolean): void {
   const at = { x: across(x), y: up(y + (big ? Math.sin(time * 3 + x) * 0.6 : 0)) };
-  const shines = 0.75 + 0.25 * Math.sin(time * 6 - x * 0.25);
-  const color = mix(0xffc21f, 0xfff7c4, shines * 0.6);
-  const dots = big
-    ? [[0, -3], [0, -2], [-1, -1], [0, -1], [1, -1], [-3, -1], [-2, -1], [2, -1], [3, -1], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [-2, 2], [-1, 2], [1, 2], [2, 2]]
-    : [[0, -1], [-1, 0], [0, 0], [1, 0], [0, 1]];
-  if (big) for (const [dx, dy] of dots) canvas.set(at.x + dx! + 1, at.y + dy! + 1, 0x7a4b00, 0.35);
-  for (const [dx, dy] of dots) canvas.set(at.x + dx!, at.y + dy!, color);
-  canvas.set(at.x, at.y, 0xffffff, shines);
+  const { rows, inks } = big ? STAR : SMALLSTAR;
+  const glints = Math.sin(time * 6 - x * 0.25) > 0.6;
+  const draw = () => stamp(canvas, at.x - (rows[0]!.length >> 1), at.y - (rows.length >> 1), rows, glints ? { ...inks, y: 0xfff3a8, o: 0xffcf33 } : inks);
+  // A line around the small ones would be more than they are.
+  if (big) canvas.figure(draw, { line: 0x6a2f2a, strong: 0.8 }); else draw();
 }
-
-const CUP = ["..w.w..", ".w.w...", "ccccc..", "cbbbcc.", "ccccc.c", "ccccccc", ".ccc..."];
-const DUCK = ["...yyy..", "...yykoo", "...yyyo.", "yy.yyy..", "yyyyyyy.", "yYYyyyy.", ".yyyyy.."];
 
 /** A ring of air: whoever flies through it is faster. */
 export function drawRing({ canvas, x: across, y: up, scale, time, light }: View, { x, y, taken }: Ring): void {
@@ -204,10 +212,13 @@ export function drawGift(view: View, { x, y, holds }: Gift): void {
   const at = { x: view.x(x), y: view.y(y + Math.sin(view.time * 2 + x) * 0.8) };
   if (at.x < -12 || at.x > view.canvas.width + 12) return;
   if (holds === "coffee" || holds === "duck") {
-    disc(view.canvas, at.x, at.y, 4.4, holds === "duck" ? 0xffe27a : 0xffd9a0, 0.3, 1.5);
-    const steam = Math.floor(view.time * 4) % 2 === 0 ? 0 : 1;
-    if (holds === "coffee") return sprite(view.canvas, at.x - 3, at.y - 4, CUP.map((row, n) => (n < 2 && steam ? `.${row.slice(0, -1)}` : row)), { w: 0xffffff, c: 0xf7f3ea, b: 0x6b3a1e });
-    return sprite(view.canvas, at.x - 4, at.y - 4, DUCK, { y: 0xffd23a, Y: 0xe8a820, k: 0x23262f, o: 0xff8a2e });
+    if (holds === "coffee") {
+      stamp(view.canvas, at.x - 6, at.y - 11, CUP.steam[Math.floor(view.time * 3) % 2]!, CUP.inks);
+      view.canvas.figure(() => stamp(view.canvas, at.x - 6, at.y - 6, CUP.rows, CUP.inks), { line: 0x3a2230 });
+    } else {
+      view.canvas.figure(() => stamp(view.canvas, at.x - 7, at.y - 6, DUCK.rows, DUCK.inks));
+    }
+    return;
   }
   drawChute(view, x + Math.sin(view.time * 2) * 1.2, y - 2, holds === "bags" ? 0xc79a5b : 0xff5f8f, false);
 }
@@ -215,18 +226,10 @@ export function drawGift(view: View, { x, y, holds }: Gift): void {
 /** Something that hangs on a parachute: a gift, or the basket. */
 export function drawChute({ canvas, x: across, y: up }: View, x: number, y: number, color: Color, basket: boolean): void {
   const at = { x: across(x), y: up(y) };
-  const cloth = [0xffffff, 0xff7f6b];
-  for (let dx = -4; dx <= 4; dx++) {
-    const high = Math.round(Math.sqrt(16.5 - dx * dx) * 0.8);
-    for (let dy = 0; dy < high; dy++) canvas.set(at.x + dx, at.y - 6 - dy, cloth[Math.floor((dx + 5) / 2) % 2]!);
-  }
-  for (const side of [-1, 1]) for (let n = 1; n <= 3; n++) canvas.set(at.x + side * (4 - n), at.y - 6 + n, 0xffffff, 0.6);
-  for (let dx = -1; dx <= 1; dx++) for (let dy = -2; dy <= 0; dy++) canvas.set(at.x + dx, at.y + dy, dy === -2 ? shade(color, 1.2) : color);
-  if (!basket) {
-    canvas.column(at.x, at.y - 2, at.y, GOLD);
-    canvas.set(at.x - 1, at.y - 1, GOLD);
-    canvas.set(at.x + 1, at.y - 1, GOLD);
-  }
+  canvas.figure(() => {
+    stamp(canvas, at.x - 8, at.y - 17, CHUTE.rows, CHUTE.inks);
+    stamp(canvas, at.x - 4, at.y - 5, PARCEL.rows, basket ? { b: 0xc07a3e, g: 0xe0a860, k: 0x7a4526 } : { b: color, g: GOLD, k: shade(color, 0.72) });
+  });
 }
 
 export function drawAura({ canvas, flight, scale, time, near, y, rest }: View): void {
@@ -236,7 +239,7 @@ export function drawAura({ canvas, flight, scale, time, near, y, rest }: View): 
   const ends = Math.max(flight.jet, flight.boost) < (flight.jet > 0 ? 1.4 : 0.5) && Math.floor(time * 8) % 2 === 0;
   for (let dy = -Math.ceil(size); dy <= size; dy++) {
     for (let dx = -Math.ceil(size * 3.4 * canvas.shape); dx <= size * canvas.shape; dx++) {
-      const far = Math.hypot((dx < 0 ? dx / 3.4 : dx) / canvas.shape, dy) / size;
+      const far = length((dx < 0 ? dx / 3.4 : dx) / canvas.shape, dy) / size;
       if (far < 1) canvas.set(at.x + dx, at.y + dy, dx < 0 && (dy + Math.floor(time * 14)) % 3 === 0 ? 0xffffff : color, (1 - far) * (ends ? 0.2 : 0.55));
     }
   }
@@ -253,10 +256,12 @@ export function gloomy(light: Light, part: number, tints: Color): Light {
 }
 
 /** What follows: a wall of cloud, sand or snow from the left. */
-export function drawFront({ canvas, flight, near: along, scale, across, time }: View, near: number, lightning: number): void {
+export function drawFront(view: View, near: number, lightning: number): void {
+  const { canvas, flight, near: along, scale, across, time } = view;
   const { edge: outer, deep: inner, flashes } = CHASERS[flight.place.chaser ?? "storm"];
   const edge = along(flight.front + FRONT.near - 4, flight.speed);
   if (edge < -(14 + Math.abs(flight.leans(0))) * across) return;
+  if (flight.place.chaser === "tide") return drawTide(view, edge);
   for (let row = 0; row < canvas.height; row++) {
     const metre = row / scale;
     const puff = Math.sin(metre / 3.1 + time * 1.3) * 2.2 + Math.sin(metre / 7.3 - time * 0.8) * 3 + Math.sin(metre / 1.3 + time * 2.1) * 0.7;
@@ -281,25 +286,61 @@ export function drawFront({ canvas, flight, near: along, scale, across, time }: 
   }
 }
 
+const TIDE = [0xffffff, 0xb9e9f2, 0x5fc7dc, 0x2f9cc4, 0x2378ab, 0x1a5a8c, 0x143f6b] as const;
+
+/** The sea itself comes from the left: a wall of water with foam at its edge. */
+function drawTide({ canvas, flight, scale, across, time }: View, edge: number): void {
+  const ends: number[] = [];
+  canvas.figure(() => {
+    for (let row = 0; row < canvas.height; row++) {
+      const metre = row / scale;
+      const wave = Math.sin(metre / 5.3 - time * 2.4) * 2.6 + Math.sin(metre / 2.1 + time * 3.1) * 0.9;
+      const end = Math.round(edge + (wave + flight.leans((canvas.height - 1 - row) / scale)) * across);
+      ends.push(end);
+      for (let x = Math.min(canvas.width - 1, end); x >= 0; x--) {
+        const deep = (end - x) / across + Math.sin(metre / 3.4 + time * 1.7) * 0.8 + Math.sin(metre / 9 - time) * 1.3;
+        const step = end - x < 3 ? 0 : deep < 1.8 ? 1 : deep < 3.2 ? 2 : deep < 3.9 ? 1 : deep < 7 ? 3 : deep < 7.8 ? 2 : deep < 12 ? 4 : deep < 12.8 ? 3 : deep < 19 ? 5 : 6;
+        canvas.set(x, row, TIDE[step]!);
+      }
+    }
+  }, { line: 0x0d2350, strong: 0.85 });
+  // Clots of foam along it, and drops that fly ahead.
+  for (let row = 3; row < canvas.height; row += 9) {
+    const size = 1.6 + chance(row, Math.floor(time * 5)) * 1.6;
+    disc(canvas, ends[row]! - 2, row, size, 0xffffff, 1, 1);
+  }
+  for (let n = 0; n < 26; n++) {
+    const part = (time * (0.7 + chance(n, 5) * 0.6) + chance(n, 6)) % 1;
+    const row = Math.round(chance(n, 7) * canvas.height + part * part * 14);
+    if (row < 0 || row >= canvas.height) continue;
+    const x = ends[row]! + 3 + Math.round(part * 7 * across);
+    canvas.set(x, row, 0xffffff); if (n % 3 === 0) { canvas.set(x + 1, row, 0xffffff); canvas.set(x, row + 1, 0xd8f4fa); canvas.set(x + 1, row + 1, 0xd8f4fa); }
+  }
+}
+
 export function drawFlare({ canvas, near, y: up, flight }: View, x: number, y: number): void {
   const at = { x: near(x, flight.speed + FLARE_SPEED), y: up(y) };
-  for (let n = 9; n > 0; n--) canvas.set(at.x - n, at.y, n > 5 ? 0xff7a2e : 0xffb84a, 1 - n / 11);
-  for (const [dx, dy, color] of [[0, 0, 0xffffff], [1, 0, 0xffffff], [0, -1, 0xffd66b], [0, 1, 0xffd66b], [2, 0, 0xffd66b]] as const) canvas.set(at.x + dx, at.y + dy, color);
+  // A tail that gets thinner, and its bright head.
+  for (let n = 26; n > 3; n--) for (const dy of n > 18 ? [0] : n > 9 ? [0, 1] : [-1, 0, 1]) canvas.set(at.x - n, at.y + dy, n > 18 ? 0xf2553a : n > 9 ? 0xff932e : dy === 0 ? 0xfff3a8 : 0xffcf4a, n > 22 ? 0.6 : 1);
+  canvas.figure(() => stamp(canvas, at.x - 3, at.y - 3, ["..yyy..", ".yywwy.", "yywwwwy", "oywwwwy", ".oywwy.", "..ooy.."], { w: 0xffffff, y: 0xffd84a, o: 0xff932e }), { line: 0x8a2a2e, strong: 0.7 });
 }
 
 export function drawBag({ canvas, near, y: up, rest }: View, { x, y, speed }: Bag): void {
   const at = { x: near(x, speed.x), y: up(y + speed.y * rest) };
-  sprite(canvas, at.x - 2, at.y - 3, [".kk.", "####", "#--#", "####", ".##."], { "#": 0xc79a5b, "-": 0xeccb91, k: 0x6b4a26 });
+  canvas.figure(() => stamp(canvas, at.x - 4, at.y - 5, SACK.rows, SACK.inks));
 }
 
 export function drawShield({ canvas, flight, scale, time, near, y, rest }: View): void {
   const at = { x: near(flight.x, flight.speed), y: y(flight.y + flight.speedUp * rest + ((flight.turned ? 1 : -1) * (DOWN - UP)) / 2) };
+  // A bubble: a thin line, and two shines that wander along it.
   const size = 8.4 * scale;
-  const steps = Math.ceil(size * 7);
+  const steps = Math.ceil(size * 9);
   for (let n = 0; n < steps; n++) {
     const angle = (n / steps) * Math.PI * 2;
-    const shine = 0.28 + 0.34 * Math.max(0, Math.sin(angle * 2 + time * 3));
-    canvas.set(Math.round(at.x + Math.cos(angle) * size * canvas.shape * 0.86), Math.round(at.y + Math.sin(angle) * size), 0x9fe8ff, shine);
+    const shines = Math.cos(angle - 3.9 + Math.sin(time) * 0.3) > 0.88;
+    const [dx, dy] = [Math.cos(angle) * canvas.shape * 0.86, Math.sin(angle)];
+    canvas.set(Math.round(at.x + dx * size), Math.round(at.y + dy * size), shines ? 0xffffff : 0x9fe8ff, shines ? 1 : 0.62);
+    if (shines || Math.cos(angle - 0.75) > 0.95) canvas.set(Math.round(at.x + dx * (size - 3)), Math.round(at.y + dy * (size - 3)), 0xeafcff, 0.8);
   }
 }
 
@@ -314,51 +355,111 @@ export function drawGlare(view: View, boss: Boss): void {
 
 /** An airship that looks ahead angrily. */
 export function drawBoss(view: View, boss: Boss): void {
-  const { canvas, scale, across, time, light } = view;
+  const { canvas, scale, across } = view;
   const [x, y] = [view.near(boss.x, view.flight.speed), view.y(boss.y)];
   const wide = BOSS.x * across * boss.size;
   const tall = BOSS.y * scale * boss.size;
   const part = seen(boss);
   if (x - wide > canvas.width) return;
-  const [first, second] = boss.is.paint;
-  const { halves } = boss.is;
-  const falls = boss.beaten !== undefined && !boss.leaves;
-  const dark = 1 - light.night * 0.25;
-  // Fins at its end.
-  for (let dx = 0; dx <= wide * 0.42; dx++) {
-    const high = tall * (0.45 + (dx / (wide * 0.42)) * 0.75);
-    canvas.column(Math.round(x + wide * 0.72 + dx * 0.9), Math.round(y - high), Math.round(y + high), shade(second, 0.8 * dark), part);
-  }
-  for (let dy = -Math.ceil(tall); dy <= tall; dy++) {
-    const half = Math.sqrt(Math.max(0, 1 - (dy / (tall + 0.3)) ** 2)) * wide;
-    for (let dx = -Math.round(half); dx <= half; dx++) {
-      const across = dx / wide;
-      const down = dy / tall;
-      let color = halves ? (across < 0.08 ? first : second) : Math.abs(down) > 0.62 ? second : first;
-      if (Math.abs(((across + 1) * 5) % 1) < 0.07) color = shade(color, 0.82);
-      color = shade(color, (1.18 - 0.42 * (down + 0.6)) * dark);
-      if (boss.struck > 0) color = mix(color, 0xffffff, 0.75);
-      if (falls) color = mix(color, 0x2a2028, 0.45 + 0.2 * Math.sin(dx + time * 30));
-      canvas.set(x + dx, y + dy, color, part);
-    }
-  }
-  const struck = boss.struck > 0;
-  drawHat(view, boss.is.hat, x - wide * 0.4, y - tall * 0.86, Math.max(1, Math.round((wide * 1.1) / 13)), part, (color) => (struck ? mix(color, 0xffffff, 0.75) : falls ? mix(color, 0x2a2028, 0.5) : color));
-  // The cabin below, the mouth it fires from, and an eye with its brow.
-  for (let dx = -Math.round(wide * 0.3); dx <= wide * 0.2; dx++) canvas.column(x + dx, Math.round(y + tall), Math.round(y + tall + 2.2 * scale), dx % 4 === 0 ? 0xffe9a0 : 0x2b2f3f, part);
-  const mouth = { x: Math.round(x - wide * 0.86), y: Math.round(y + tall * 0.2) };
-  const loads = boss.beaten === undefined && boss.loads < LOADS;
-  disc(canvas, mouth.x, mouth.y, (loads ? 1.6 + (LOADS - boss.loads) * 2.6 : 1.1) * scale, loads ? 0xffb03c : 0x1c1420, 1, loads ? 2 : 1);
-  const eye = { x: Math.round(x - wide * 0.58), y: Math.round(y - tall * 0.28) };
-  disc(canvas, eye.x, eye.y, 1.7 * scale, 0xffffff, 1, 1);
-  disc(canvas, eye.x - 1, eye.y + (view.flight.y < boss.y ? 1 : 0), 0.8 * scale, 0xc81e2e, 1, 1);
-  for (let n = -3; n <= 3; n++) canvas.column(eye.x + n, Math.round(eye.y - 2 * scale + n * 0.4), Math.round(eye.y - 1.2 * scale + n * 0.4), 0x1c1420);
+  const { second, falls } = { second: boss.is.paint[1], falls: boss.beaten !== undefined && !boss.leaves };
+  canvas.figure(() => drawHull(view, boss, x, y, wide, tall, falls), { part });
+  if (part > 0.6) drawFace(view, boss, x, y, wide, tall);
   // One of them has its time written on it.
   const name = boss.is.trick === "counts" && boss.beaten === undefined && Math.floor(boss.age / 2) % 2 === 1 ? `IN ${Math.max(0, Math.ceil(STAYS - boss.age))} SECONDS` : boss.is.name;
-  if (part > 0.5 && name.length + 2 < wide * 1.25) canvas.text(Math.round(x + wide * 0.12 - name.length / 2), Math.floor(y / 2), ` ${name} `, { color: 0xffffff, back: mix(second, 0x000000, 0.45), bold: true });
+  if (part > 0.5 && name.length + 2 < wide * 1.25) canvas.text(Math.round(x + wide * 0.2 - name.length / 2), Math.floor(y / 2) + 1, ` ${name} `, { color: 0xfffdf4, back: mix(second, 0x241a38, 0.8), bold: true });
   if (boss.age > 1.2 && boss.age < 4.4 && boss.beaten === undefined) {
     const says = `“${boss.returned ? "I'm back" : boss.is.says}”`;
-    canvas.text(clamp(x - Math.floor(says.length / 2), 0, canvas.columns - says.length - 2), Math.max(4, Math.floor((y - tall - 5) / 2) - 3), ` ${says} `, { color: 0x23262f, back: 0xffffff, bold: true });
+    canvas.text(clamp(x - Math.floor(says.length / 2), 0, canvas.columns - says.length - 2), Math.max(4, Math.floor((y - tall - 5) / 2) - 9), ` ${says} `, { color: 0x23262f, back: 0xffffff, bold: true });
   }
   if (falls && Math.random() < 0.9) disc(canvas, x + (Math.random() - 0.5) * wide * 1.6, y + (Math.random() - 0.5) * tall * 1.6, (1.5 + Math.random() * 2.5) * scale, Math.random() < 0.5 ? 0xffb03c : 0xfff3b0, 0.95, 1.6);
+}
+
+function drawHull({ canvas, scale, time, light }: View, boss: Boss, x: number, y: number, wide: number, tall: number, falls: boolean): void {
+  const [first, second] = boss.is.paint;
+  const { halves } = boss.is;
+  const struck = boss.struck > 0;
+  const paint = (color: Color, step: number) => {
+    const made = shade(tone(color, step), 1 - light.night * 0.2);
+    return struck ? mix(made, 0xffffff, 0.35) : falls ? mix(made, 0x2a2028, 0.5) : made;
+  };
+  // Fins at its end: one up, one down, and one towards us.
+  for (let dx = 0; dx <= wide * 0.34; dx++) {
+    const high = tall * (0.35 + (dx / (wide * 0.34)) * 0.8);
+    const column = Math.round(x + wide * 0.78 + dx);
+    canvas.column(column, Math.round(y - high), y, paint(second, dx < 2 ? 1 : 0));
+    canvas.column(column, y, Math.round(y + high), paint(second, -1.6));
+    if (dx % 5 === 4) canvas.column(column, Math.round(y - high * 0.86), Math.round(y - high * 0.3), paint(second, -1));
+  }
+  const ribs = [-0.52, -0.2, 0.12, 0.44, 0.7];
+  for (let dy = -Math.ceil(tall); dy <= tall; dy++) {
+    const half = Math.sqrt(Math.max(0, 1 - Math.abs(dy / (tall + 0.3)) ** 2.15)) * wide;
+    const down = dy / tall;
+    for (let dx = -Math.round(half); dx <= half; dx++) {
+      const along = dx / wide;
+      const band = Math.abs(down) > 0.6;
+      const color = halves ? (along < 0.08 ? first : second) : band ? second : first;
+      // In steps: a shine above, its own color, and two of shadow below.
+      let step = down < -0.8 ? 0.8 : down < -0.22 ? (band ? 0 : 0.7) : down < 0.22 ? 0 : down < 0.62 ? -1.2 : -2.2;
+      if (dy === Math.round(-0.42 * tall) && along > -0.42 && along < 0.62 && Math.abs(along - 0.1) > 0.05) step = 2.3;
+      // The seams between its panels bend with it.
+      if (ribs.some((rib) => Math.round(rib * half * 1.02) === dx)) step -= 1.1;
+      canvas.set(x + dx, y + dy, paint(color, step));
+    }
+  }
+  // A line where both paints meet.
+  if (!halves) for (const side of [-0.6, 0.6]) {
+    const half = Math.sqrt(1 - Math.abs(side) ** 2.15) * wide;
+    for (let dx = -Math.round(half); dx <= half; dx++) canvas.set(x + dx, y + Math.round(side * tall), paint(mix(first, 0x1a1030, 0.45), 0));
+  }
+  // The cabin below, with lit windows.
+  const [left, right] = [Math.round(x - wide * 0.3), Math.round(x + wide * 0.24)];
+  const [top, deep] = [Math.round(y + tall) - 1, Math.round(2.3 * scale)];
+  for (let column = left; column <= right; column++) {
+    for (let row = 0; row <= deep; row++) {
+      if ((column === left || column === right) && row === deep) continue;
+      const pane = within(column - left, 5);
+      const window = pane > 0 && pane < 4 && row > 1 && row < deep - 1;
+      canvas.set(column, top + row, window ? (pane === 1 ? 0xfff6d0 : 0xffd06a) : row <= 1 ? 0x5c5474 : 0x3a3250);
+    }
+  }
+  drawHat(canvas, boss.is.hat, x - wide * 0.42, y - tall * 0.8, wide * 1.06, light.night, (color) => (struck ? mix(color, 0xffffff, 0.35) : falls ? mix(color, 0x2a2028, 0.5) : color));
+}
+
+const EYE = [
+  "kkkk...........",
+  "kkkkkkk........",
+  ".kkkkkkkkk.....",
+  "..wwwkkkkkkk...",
+  ".wwwwwwkkkkkkk.",
+  ".wrrrwwwwkkkkkk",
+  "wwrkRwwwwwwkkkk",
+  "wwrkkrwwwwwc...",
+  "wwrrrrwwwwcc...",
+  ".wwrrwwwwcc....",
+  "..wwwwwccc.....",
+  "...ccccc.......",
+];
+/** An angry eye with its brow, and the mouth it fires from. */
+function drawFace(view: View, boss: Boss, x: number, y: number, wide: number, tall: number): void {
+  const { canvas, scale, time } = view;
+  const looks = view.flight.y < boss.y ? 1 : 0;
+  const rows = looks ? [...EYE.slice(0, 5), ".wwwwwwwwkkkkkk", "wwrrrwwwwwwkkkk", "wwrkRrwwwwwc...", "wwrkkrwwwwcc...", ".wrrrrwwwcc....", "..wwwwwccc.....", "...ccccc......."] : EYE;
+  canvas.figure(() => stamp(canvas, Math.round(x - wide * 0.72), Math.round(y - tall * 0.62), rows, { k: 0x1c1228, w: 0xfffdf6, c: 0xc4bcd8, r: 0xe0283c, R: 0xffffff }));
+  const mouth = { x: Math.round(x - wide * 0.84), y: Math.round(y + tall * 0.26) };
+  if (boss.beaten !== undefined) return;
+  if (boss.loads >= LOADS) return disc(canvas, mouth.x, mouth.y, 1.2 * scale, 0x1c1228, 1, 1);
+  const size = (1.3 + (LOADS - boss.loads) * 2.2) * scale;
+  ball(view, mouth.x, mouth.y, size, Math.floor(time * 16) % 2);
+}
+
+/** A ball of fire: white within, then yellow, then orange. */
+export function ball({ canvas }: View, x: number, y: number, size: number, flickers: number): void {
+  canvas.figure(() => {
+    for (let dy = -Math.ceil(size); dy <= size; dy++) for (let dx = -Math.ceil(size); dx <= size; dx++) {
+      const far = length(dx, dy) / (size + 0.3);
+      if (far > 1) continue;
+      const lit = length(dx + size * 0.2, dy + size * 0.2) / size;
+      canvas.set(x + dx, y + dy, lit < 0.38 ? 0xfffbe0 : lit < 0.75 - flickers * 0.08 ? 0xffd04a : far < 0.86 ? 0xff932e : 0xf0603a);
+    }
+  }, { line: 0x7a1f2e, strong: 0.8 });
 }

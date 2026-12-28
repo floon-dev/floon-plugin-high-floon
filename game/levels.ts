@@ -5,7 +5,8 @@ import type { Hat } from "./looks/hats";
 import type { BirdKind, BugKind, PlaneKind } from "./creatures";
 import type { Kind, Moment, PeakKind } from "./course";
 import type { Mood } from "./light";
-import type { Landmark, Prop } from "./landmarks";
+import type { Landmark } from "./landmarks";
+import type { Prop } from "./props";
 import type { Color } from "./canvas";
 
 /** How a boss fires; `own` is by the rule of its level. */
@@ -56,8 +57,8 @@ export interface Level {
   /** The light on the way, from the first to the last. */
   moods: readonly Mood[];
   land: { far: Color; hills: Color; ground: Color; grass: Color };
-  /** Whether the ground is water. */
-  water?: boolean;
+  /** Where one flies over water: what is behind it. */
+  water?: "quay" | "beach";
   peaks: PeakKind;
   /** Far away, and nearer. */
   skyline: { far: readonly Landmark[]; near: readonly Landmark[]; blocks?: boolean };
@@ -136,7 +137,7 @@ export const LEVELS: readonly Level[] = [
     dangers: ["goose", "turbine", "storm"], later: ["plane"],
     boss: { name: "PORT IN USE", hat: "captain", attacks: ["own", "rain", "aimed"], says: "I was here first", gone: "kill -9 would have helped", paint: [0x2f7f9e, 0xe8e2d0], hp: 21, waits: 0.81 },
     moods: ["noon", "storm", "evening"],
-    land: { far: 0x8fb2c9, hills: 0x4f7d92, ground: 0x1f6f96, grass: 0x9fe3f0 }, water: true,
+    land: { far: 0x8fb2c9, hills: 0x4f7d92, ground: 0x1f6f96, grass: 0x9fe3f0 }, water: "quay",
     peaks: "rock", skyline: { far: ["ship"], near: ["lighthouse", "crane", "ship", "crane"] },
     props: ["boat", "buoy", "duck", "boat"], weather: "none", flies: { bird: "pelican", color: 0xf4f7fb, bug: "mosquito", plane: "seaplane" },
     banners: ["SHIP IT ON FRIDAY", "DOCKER? I HARDLY KNOW HER", "CONTAINERS ALL THE WAY DOWN"],
@@ -206,7 +207,7 @@ export const LEVELS: readonly Level[] = [
     dangers: ["goose", "bug", "peak", "crossing"], later: ["plane"],
     boss: { name: "NULL POINTER", hat: "pirate", attacks: ["aimed", "own", "aimed", "fan"], trick: "fades", says: "You can't see me", gone: "undefined is not a boss", paint: [0x7f5fd0, 0x2a1d58], hp: 35, waits: 0.5 },
     moods: ["tropic", "evening", "night"],
-    land: { far: 0x7fc7d6, hills: 0x3f9f86, ground: 0x0f8fb0, grass: 0xb4fff0 }, water: true,
+    land: { far: 0x7fc7d6, hills: 0x3f9f86, ground: 0x0f8fb0, grass: 0xb4fff0 }, water: "beach",
     peaks: "rock", skyline: { far: ["volcano"], near: ["island", "volcano", "island"] },
     props: ["duck", "boat", "palmisland", "buoy"], weather: "fireflies", flies: { bird: "parrot", color: 0xf0453c, bug: "glitch", plane: "ufo" },
     banners: ["UNDEFINED IS NOT AN ISLAND", "[OBJECT OBJECT] TOURS", "NAN NAN NAN NAN BATMAN"],

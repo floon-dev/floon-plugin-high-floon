@@ -11,14 +11,15 @@ import { Game } from "./game";
 import { keysIn, shapeIn, unfinishedIn } from "./keys";
 import { Output } from "./output";
 import { readProgress, writeProgress } from "./record";
+import { pictureFor } from "./terminal";
 
 const FRAME = 1000 / 60;
 /**
  * When a picture takes longer than this, in milliseconds, every second is left
  * out, until they are fast again: with one limit it would change to and fro.
  */
-const SLOW = 11;
-const FAST = 7;
+const SLOW = 14;
+const FAST = 11;
 /** So long the terminal may take for the last words, in milliseconds. */
 const BYE = 500;
 /** Asks for the size of a cell: fonts differ, and round things shall be round. */
@@ -28,6 +29,8 @@ const folder = process.argv[2] ?? join(process.env.HOME ?? ".", ".high-floon");
 mkdirSync(folder, { recursive: true });
 const progress = readProgress(folder);
 const game = new Game(progress, () => writeProgress(folder, progress));
+
+game.suits = pictureFor(process.env);
 
 const { stdin, stdout } = process;
 const output = new Output();
@@ -65,8 +68,9 @@ function fail(problem: unknown): void {
   }
 }
 
-let canvas = new Canvas(stdout.columns || 80, stdout.rows || 24);
 let shape = 1;
+const sized = () => new Canvas(stdout.columns || 80, stdout.rows || 24, shape, game.picture === "coarse");
+let canvas = sized();
 let resized = false;
 let heard = 0;
 let looks = 0;
@@ -96,9 +100,9 @@ function frame(): void {
   if (looks++ % 6 === 0) listen();
   game.tick(passed);
   if (game.done) return leave();
-  if (resized) {
+  if (resized || canvas.isSimple !== (game.picture === "coarse")) {
     resized = false;
-    canvas = new Canvas(stdout.columns || 80, stdout.rows || 24, shape);
+    canvas = sized();
     game.resize(canvas);
     output.send("\x1b[0m\x1b[2J");
   }

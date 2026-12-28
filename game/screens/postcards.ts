@@ -6,7 +6,7 @@ import { Flight } from "../flight";
 import { ENDLESS } from "../record";
 import { Scene } from "../scene";
 
-const LARGER = 2;
+const LARGER = 4;
 /** How much more of the sky is painted than shown: what is on the ground matters. */
 const HIGHER = 1.4;
 /** Always the same place in each land. */
@@ -36,7 +36,7 @@ export class Postcards {
 
   private paint(level: number): Uint32Array {
     const { wide, high } = this;
-    const large = new Canvas(wide * LARGER, Math.ceil((high * LARGER * HIGHER) / 2), this.shape);
+    const large = new Canvas(wide * 2, Math.ceil(high * HIGHER), this.shape);
     const top = large.height - high * LARGER;
     new Scene().draw(large, new Flight(PLACE, { level }), undefined, [], false, 0);
     const small = new Uint32Array(wide * high);

@@ -30,7 +30,7 @@ export function drawArrival(canvas: Canvas, flight: Flight, ending: Ending, prog
   const level = flight.level ?? 0;
   const wide = roomIn(canvas, WIDE);
   const next = level + 1;
-  const on = owed(progress) > 0 && next < ENDLESS ? "Take upgrade" : next === ENDLESS ? "Beyond Prod" : `On to ${nameOf(next)}`;
+  const on = owed(progress) > 0 && next < ENDLESS ? "Take upgrade" : "Next level";
   sheet(canvas, [
     gap(1),
     line(`${nameOf(level).toUpperCase()} COMPLETE`, { color: GOLD, bold: true }),

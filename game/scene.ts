@@ -142,7 +142,7 @@ export class Scene {
       case "smash": {
         const small = one.kind === "shot";
         const { color: birds, bug } = flight.course.levelOf(one.x).flies;
-        const bugs = BUGS[bug].colors["#"]!;
+        const bugs = BUGS[bug].color;
         const stone = one.kind === "wall" || one.kind === "block";
         const ice = one.kind === "icicle" || one.kind === "snowman";
         const colors = stone ? [0xc79a56, 0x8a6434, 0xffd9a0] : ice ? [0xffffff, 0xbfe6fa, 0x8fd0f0] : one.kind === "bug" ? [bugs, mix(bugs, 0xffffff, 0.5), 0xff5a7a] : one.kind === "goose" ? [birds, mix(birds, 0xffffff, 0.6), 0xffffff] : [0xffb03c, 0xffe9a0, 0xff5a3c, 0xcfd6e6];
@@ -304,10 +304,11 @@ export class Scene {
       y: (at) => Math.round(canvas.height - 1 - at * scale),
     };
     canvas.clearText();
+    canvas.inScene = true;
     this.world.draw(view, () => drawFriends(view, friends));
     this.drawRush(view);
     this.world.drawGround(view);
-    if (!balloon) return drawWeather(view);
+    if (!balloon) { drawWeather(view); canvas.inScene = false; return; }
     const { course, boss } = flight;
     const looks = looksOf(flight);
     for (const look of looks) look.behind?.(view);
@@ -339,6 +340,7 @@ export class Scene {
       canvas.shake(Math.round((Math.random() - 0.5) * far), Math.round((Math.random() - 0.5) * far));
     }
     if (tells) this.drawNotes(view);
+    canvas.inScene = false;
   }
 
   /** The light of the level; from one to the next it changes slowly. */
@@ -359,7 +361,8 @@ export class Scene {
     for (const bit of this.bits) {
       const part = Math.min(1, (bit.left / bit.lasts) * 1.4);
       const at = { x: x(bit.x), y: y(bit.y) };
-      canvas.set(at.x, at.y, bit.color, part);
+      for (const [dx, dy] of bit.large ? [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [2, 1], [0, 2], [1, -1]] : [[0, 0], [1, 0], [0, 1], [1, 1]]) canvas.set(at.x + dx!, at.y + dy!, bit.color, part);
+      if (scale > 0) continue;
       if (bit.large && scale > 0.7) {
         canvas.set(at.x + 1, at.y, bit.color, part * 0.8);
         canvas.set(at.x, at.y + 1, bit.color, part * 0.8);

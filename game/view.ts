@@ -108,12 +108,22 @@ export function puffs(canvas: Canvas, x: number, y: number, wide: number, tall: 
   }
 }
 
-export function sprite(canvas: Canvas, x: number, y: number, rows: readonly string[], colors: { readonly [sign: string]: Color }): void {
-  for (let down = 0; down < rows.length; down++) {
-    const row = rows[down]!;
-    for (let across = 0; across < row.length; across++) {
-      const color = colors[row[across]!];
-      if (color !== undefined) canvas.set(x + across, y + down, color);
+/** Twice as large, with its steps rounded (Scale2x). */
+const smoothed = new Map<string, string[]>();
+export function smooth(rows: readonly string[]): string[] {
+  const key = rows.join("|"); let made = smoothed.get(key);
+  if (made) return made;
+  const at = (r: number, c: number) => rows[r]?.[c] ?? ".";
+  made = [];
+  rows.forEach((row, r) => {
+    let up = "", low = "";
+    for (let c = 0; c < row.length; c++) {
+      const [p, a, b, l, d] = [at(r, c), at(r - 1, c), at(r, c + 1), at(r, c - 1), at(r + 1, c)];
+      up += (l === a && l !== d && a !== b ? a : p) + (a === b && a !== l && b !== d ? b : p);
+      low += (d === l && d !== b && l !== a ? l : p) + (b === d && b !== a && d !== l ? d : p);
     }
-  }
+    made!.push(up, low);
+  });
+  smoothed.set(key, made);
+  return made;
 }

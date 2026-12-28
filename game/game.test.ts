@@ -176,7 +176,7 @@ test("only what changed is sent", () => {
   canvas.text(2, 1, "hi");
   expect(sent(canvas)).toContain("hi");
   expect(canvas.draw()).toBeUndefined();
-  canvas.set(3, 7, 0xff0000);
+  canvas.set(7, 13, 0xff0000);
   expect(sent(canvas)).toContain("\x1b[4;4H");
 });
 
@@ -313,6 +313,17 @@ test("arriving opens the next level, and what was reached is there after a resta
   expect(again.mode).toBe("pick");
   again.tick(1);
   again.key("take");
+  // Then what is open now. It starts when the user says so, and with nothing else.
+  expect(again.mode).toBe("next");
+  for (const part of ["NEW LEVEL UNLOCKED", "2 · San Francache", "Thick fog"]) expect(shown(again)).toContain(part);
+  expect(shown(again, 56, 16)).toContain("Fly");
+  play(again, 1, false);
+  again.key("up");
+  again.press({ x: 0, row: 0 });
+  expect(again.mode).toBe("next");
+  again.tick(0.2);
+  again.key("take");
+  expect(again.mode).toBe("fly");
   expect(again.flight.level).toBe(1);
   expect(shown(again, 120)).toContain("2 · San Francache");
 });
@@ -322,7 +333,7 @@ test("gold is without a hit, silver with one, bronze as the boss flew off; and n
     record.level = 0;
     const game = new Game(record, () => {}, () => 4);
     game.key("up");
-    while (game.mode === "pick") {
+    while (game.mode !== "fly") {
       game.tick(1);
       game.key("take");
     }
@@ -361,7 +372,10 @@ test("each level brings an upgrade for all levels, and only once", () => {
   expect(shown(game)).toContain("LEGACY CODE left this");
   play(game, 1, false);
   game.key("take");
-  expect([game.mode, owed(record), game.flight.level]).toEqual(["fly", 0, 1]);
+  expect([game.mode, owed(record)]).toEqual(["next", 0]);
+  play(game, 1, false);
+  game.key("take");
+  expect([game.mode, game.flight.level]).toEqual(["fly", 1]);
   const [id] = Object.keys(record.upgrades) as (keyof typeof record.upgrades)[];
   expect(game.flight.has(id!)).toBe(1);
 });
