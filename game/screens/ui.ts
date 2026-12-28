@@ -132,26 +132,32 @@ export function dots(canvas: Canvas, x: number, row: number, medal: Medal | 0, b
   }
 }
 
-/** A medal of 7 pixels in height, in the middle of `x`; `shows` from 0 to 1 as it comes, 0 for a place that is empty. */
+/** A medal of four rows, in the middle of `x`; `shows` from 0 to 1 as it comes, 0 for a place that is empty. */
 export function medal(canvas: Canvas, x: number, row: number, which: Medal, shows: number, time: number): void {
   const { color } = MEDALS[which];
-  const top = row * 2;
-  const size = 3.4;
-  const round = canvas.shape;
+  const fine = canvas.fine ?? canvas;
+  const size = 6.8;
+  const middle = { x: x * 2 + 1, y: row * 4 + 7 };
   canvas.clearCells(x - 6, row, 13, 4);
-  for (let y = 0; y < 7; y++) {
-    for (let across = -5; across <= 5; across++) {
-      const far = Math.hypot(across / round, y - 3);
+  for (let y = -7; y < 7; y++) {
+    for (let across = -10; across < 10; across++) {
+      const [dx, dy] = [across + 0.5, y + 0.5];
+      const far = Math.hypot(dx / canvas.shape, dy);
       if (far > size) continue;
       if (shows <= 0) {
-        if (far > size - 1.1) canvas.set(x + across, top + y, EMPTY);
+        if (far > size - 1.3) fine.set(middle.x + across, middle.y + y, EMPTY);
         continue;
       }
-      // It lands large and bright, and a glint wanders over it now and then.
-      const glint = Math.abs(across + y - ((time * 14) % 50) + 6) < 1.2;
-      const rim = far > size - 1.1;
-      const cloth = shade(color, rim ? 0.72 : 1.05 - (across + y - 3) * 0.035);
-      canvas.set(x + across, top + y, mix(glint && !rim ? mix(cloth, 0xffffff, 0.7) : cloth, 0xffffff, Math.max(0, 1 - shows)));
+      // A rim, and within it a star. It is lit from the upper left.
+      const lit = -(dx + dy) / (size * 1.4);
+      const rim = far > size - 1.7;
+      const turned = Math.atan2(dx / canvas.shape, -dy);
+      const point = Math.abs((((turned / Math.PI) * 5) / 2 + 10.5) % 1 - 0.5) * 2;
+      const isStar = far < 1.9 + (1 - point) * 2.2;
+      const metal = rim ? shade(color, lit > 0.25 ? 1.12 : lit < -0.35 ? 0.66 : 0.88) : isStar ? mix(color, 0xffffff, 0.55) : shade(color, 0.7);
+      // It lands bright, and a glint wanders over it now and then.
+      const glint = Math.abs(across + y - ((time * 28) % 100) + 12) < 2;
+      fine.set(middle.x + across, middle.y + y, mix(glint ? mix(metal, 0xffffff, 0.6) : metal, 0xffffff, Math.max(0, 1 - shows)));
     }
   }
 }

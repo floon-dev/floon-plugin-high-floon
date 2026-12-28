@@ -37,12 +37,13 @@ export function drawNext(canvas: Canvas, progress: Progress): void {
 }
 
 function emblem(rule: (typeof LEVELS)[number]["rule"]): Part {
-  const rows = Math.ceil((EMBLEM.high * LARGE) / 2);
+  // One more row, for the line around it.
+  const rows = Math.ceil((EMBLEM.high * LARGE) / 2) + 1;
   return { rows, need: 2, draw: (canvas, { x, row, wide }) => {
     const across = EMBLEM.wide * LARGE;
     const middle = x + Math.floor(wide / 2);
     canvas.clearCells(middle - across / 2 - 1, row, across + 2, rows);
-    drawEmblem(canvas, middle, row * 2 + rows, rule, LARGE, true);
+    drawEmblem(canvas, middle, row * 2 + rows - 0.5, rule, LARGE, true);
   } };
 }
 

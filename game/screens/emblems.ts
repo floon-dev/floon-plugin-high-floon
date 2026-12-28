@@ -1,41 +1,216 @@
 // What is new in a level, as a small picture: on its card in the overview.
 
 import { grey, mix, shade, type Canvas, type Color } from "../canvas";
+import { stamp } from "../figures";
 import type { RuleId } from "../levels";
 
 const EMBLEMS: { readonly [rule in RuleId]: readonly string[] } = {
-  farm: ["....r....", "..rrrrr..", ".rrrrrrr.", ".rwwwwwr.", ".rwkkkwr.", ".rwkkkwr.", ".rwkkkwr."],
-  fog: ["..r...r..", "..r...r..", ".rrr.rrr.", "r.r.r.r.r", "rrrrrrrrr", "wwrwwwrww", ".wwwwwww."],
-  gates: ["..yy.cc..", "..y...c..", "..y...c..", "yy.....cc", "..y...c..", "..y...c..", "..yy.cc.."],
-  tomb: ["....y....", "...yys...", "...yys...", "..yyyss..", "..yykss..", ".yyykkss.", "yyyykksss"],
-  dock: ["....k....", "...k.k...", "..k...k..", "ppppppppp", "pdpdpdpdp", "pdpdpdpdp", "ppppppppp"],
-  forks: ["......ggg", ".....gg..", "....gg...", "wwwww....", "....rr...", ".....rr..", "......rrr"],
-  climb: ["..kkkkk..", ".kkkkkkk.", ".kbwbwbk.", "kkbbbbbkk", "kkbrrrbkk", ".kkbbbkk.", "..kkkkk.."],
-  power: ["....yyy..", "...yyy...", "..yyy....", ".yyyyyy..", "....yy...", "...yy....", "..y......"],
-  beat: ["...wwwwww", ".wwccwccw", "wwcccwccw", "wwwwwwwww", "rrrrrrrrr", "wwwwwwwww", ".k.k.k.k."],
-  flips: [".c.....p.", "ccc....p.", ".c.....p.", ".c.....p.", ".c.....p.", ".c....ppp", ".c.....p."],
-  ice: ["....w....", ".w..w..w.", "..w.w.w..", "wwwwcwwww", "..w.w.w..", ".w..w..w.", "....w...."],
-  burn: ["....r....", "...rr....", "..rrrr...", ".rroorr..", ".rooyor..", ".royyor..", "..oyyo..."],
+  farm: [
+    "........Rr........",
+    "......RRrrrr......",
+    "....RRrrrrrrrr....",
+    "..RRrrrrrrrrrrdd..",
+    ".Rrrrrrwwwwrrrrrd.",
+    ".Rrrrrrwkkwrrrrrd.",
+    ".rrrrrrwkkwrrrrrd.",
+    ".rrrrrrwwwwrrrrrd.",
+    ".rrrrrrrrrrrrrrrd.",
+    ".rrrrwwwwwwwwrrrd.",
+    ".rrrwwwwwwwwwwrrd.",
+    ".rrrwwbbwwbbwwrrd.",
+    ".rrrwwbbwwbbwwrrd.",
+    ".rrrwwbbwwbbwwrrd.",
+  ],
+  fog: [
+    "......RR..Rr......",
+    "......RRRRRr......",
+    "....rrRR..Rrrr....",
+    "...rr.RR..Rr.rr...",
+    "..rr..RRRRRr..rr..",
+    ".rr...RR..Rr...rr.",
+    "rr....RR..Rr....rr",
+    "RRRRRRRRRRRRRRRRRR",
+    "rrrrrrrrrrrrrrrrrr",
+    "......RR..Rr......",
+    "..ww..RR..Rr..www.",
+    "wwwwwwwwwwwwwwwwww",
+    "wwwwwwwwwwwwwwwwww",
+    "nnwwwnnnnnwwwwnnnn",
+  ],
+  gates: [
+    "...Yyyy....ccce...",
+    "...Yyyy....ccce...",
+    "...Yyyy....ccce...",
+    "...Yy........ce...",
+    "...Yy........ce...",
+    "..Yyy........cce..",
+    ".Yyy..........cce.",
+    ".Yyy..........cce.",
+    "..Yyy........cce..",
+    "...Yy........ce...",
+    "...Yy........ce...",
+    "...Yyyy....ccce...",
+    "...Yyyy....ccce...",
+    "...Yyyy....ccce...",
+  ],
+  tomb: [
+    "........Yz........",
+    "........Yz........",
+    ".......Yysz.......",
+    "......Yuyssz......",
+    "......Yuyssz......",
+    ".....Yuuuzzzz.....",
+    ".....Yyyysssz.....",
+    "....Yyyyyssssz....",
+    "...Yuuuuuzzzzzz...",
+    "...YyyYYkkYzssz...",
+    "..YyyyYkkkkzsssz..",
+    ".YuuuuYkkkkzzzzzz.",
+    ".YyuyyYkkkkzssssz.",
+    "YyyuyyYkkkkzsssssz",
+  ],
+  dock: [
+    "........kk........",
+    ".......k..k.......",
+    ".....kk....kk.....",
+    "...kk........kk...",
+    "PPPPPPPPPPPPPPPPPP",
+    "Pppppppppppppppppq",
+    "PpqPpqPpqPpqPpqPpq",
+    "PpqPpqPpqPpqPpqPpq",
+    "PpqPpqPpqPpqPpqPpq",
+    "PpqPpqPpqPpqPpqPpq",
+    "PpqPpqPpqPpqPpqPpq",
+    "PpqPpqPpqPpqPpqPpq",
+    "Pppppppppppppppppq",
+    "qqqqqqqqqqqqqqqqqq",
+  ],
+  forks: [
+    "............GGgg..",
+    "...........Ggggggg",
+    ".........ggggggggg",
+    "........gggggggggg",
+    ".......ggg..gggg..",
+    ".www..ggg.........",
+    "wwwwwwww..........",
+    "wwwwwwww..........",
+    ".nnn..rrr.........",
+    ".......rrr..RRrr..",
+    "........rrrRrrrrrr",
+    ".........rrrrrrrrr",
+    "...........rrrrrrd",
+    "............rrdd..",
+  ],
+  climb: [
+    ".....KKKKKKkk.....",
+    "...KKKKKKKKkkkk...",
+    "..KKKKkkkkkkkkkk..",
+    "..KKkkkkkkkkkkkk..",
+    ".kkkbbbbkkbbbbkkk.",
+    "kbkbwwbbbbbbwwbkbk",
+    "kbkbwkbbbbbbkwbkbk",
+    "kkkbbbbbbbbbbbbkkk",
+    ".kkkbbbkbbkbbbkkk.",
+    "..kkbbbbbbbbbbkk..",
+    "..kkbrrrrrrrrbkk..",
+    "...kkbwrwrwrbkk...",
+    "....kkbbbbbbkk....",
+    "......kkkkkk......",
+  ],
+  power: [
+    "..........YYYYY...",
+    ".........Yyyyu....",
+    "........Yyyyu.....",
+    ".......Yyyyu......",
+    "......Yyyyu.......",
+    ".....YyyyyYYYY....",
+    "....Yyyyyyyyu.....",
+    "....uuuYyyyu......",
+    ".......Yyyu.......",
+    "......Yyyu........",
+    "......Yyu.........",
+    ".....Yyu..........",
+    ".....Yu...........",
+    "....Yu............",
+  ],
+  beat: [
+    ".......wwwwwwwwwww",
+    ".....wwwwwwwwwwwww",
+    "...wwwwwwwwwwwwwww",
+    "..wwcccwwccccwcccc",
+    ".wwccccwwccccwcccc",
+    ".wcccccwweeeeweeee",
+    "wwwwwwwwwwwwwwwwww",
+    "wwwwwwwwwwwwwwwwww",
+    "RRRRRRRRRRRRRRRRRR",
+    "rrrrrrrrrrrrrrrrrr",
+    "nnnnnnnnnnnnnnnnnn",
+    ".nnnnnnnnnnnnnnnnn",
+    "..kkk..kkk..kkk...",
+    "yyyyyyyyyyyyyyyyyy",
+  ],
+  flips: [
+    "....Cc......Pp....",
+    "...Cccc.....Pp....",
+    "..Cccccc....Pp....",
+    ".Cccccccc...Pp....",
+    "....Cc......Pp....",
+    "....Cc......Pp....",
+    "....Cc......Pp....",
+    "....Cc......Pp....",
+    "....Cc......Pp....",
+    "....Cc......Pp....",
+    "....Cc...Pppppppp.",
+    "....Cc....Pppppp..",
+    "....Cc.....Pppp...",
+    "....Cc......Pp....",
+  ],
+  ice: [
+    "........ww........",
+    "...w....ww....w...",
+    "...ww...ww...ww...",
+    "....ww..ww..ww....",
+    ".....ww.ww.ww.....",
+    "......wwwwww......",
+    "wwwwwwwwCCwwwwwwww",
+    "wwwwwwwwCCwwwwwwww",
+    "......wwwwww......",
+    ".....ww.ww.ww.....",
+    "....ww..ww..ww....",
+    "...ww...ww...ww...",
+    "...w....ww....w...",
+    "........ww........",
+  ],
+  burn: [
+    ".........r........",
+    "........rr........",
+    "........rrr.......",
+    ".....r.rrrrr......",
+    "....rr.rrorr.r....",
+    "....rrrrooorrr....",
+    "...rrrroooorrrr...",
+    "...rrrooyyooorr...",
+    "...rroooyyyoorr...",
+    "...rrooyyyyyoorr..",
+    "...rrooyywwyyorr..",
+    "....rrooywwyoorr..",
+    ".....rrooyyoorr...",
+    ".......rrrrrr.....",
+  ],
 };
 const INKS: { [sign: string]: Color } = {
-  r: 0xe8483f, o: 0xff9a3c, y: 0xffd84a, s: 0xb98a3a, w: 0xffffff, c: 0x6fd8ff, k: 0x3a2d28, b: 0xb98a68, p: 0xb06be0, d: 0x7a3fae, g: 0x58c86a,
+  R: 0xff7a68, r: 0xe8483f, d: 0xa92f3a, o: 0xff9a3c, Y: 0xffefa0, y: 0xffd23f, u: 0xd99a2b, s: 0xb07c34, z: 0x7f5528,
+  w: 0xffffff, n: 0xb9c4dc, C: 0xc4f3ff, c: 0x5fd0ff, e: 0x2f86c4, K: 0x6a5348, k: 0x3a2d28, b: 0xc99a72,
+  P: 0xd9a2ff, p: 0xa862dc, q: 0x6f389e, G: 0x9cf0a4, g: 0x4fbf63,
 };
-/** How wide and high one is; twice that on a large card. */
+/** How wide and high one is in cells and half cells; twice that on a large card. */
 export const EMBLEM = { wide: 9, high: 7 };
 
 /** With its middle at a pixel; `open` as the level is, else dark. */
 export function drawEmblem(canvas: Canvas, x: number, y: number, rule: RuleId, size: number, open: boolean): void {
-  const left = Math.round(x - (EMBLEM.wide * size) / 2);
-  const top = Math.round(y - (EMBLEM.high * size) / 2);
-  const each = (draw: (x: number, y: number, color: Color) => void) => EMBLEMS[rule].forEach((row, down) => {
-    for (let at = 0; at < row.length * size; at++) {
-      const color = INKS[row[Math.floor(at / size)]!];
-      if (color !== undefined) for (let n = 0; n < size; n++) draw(left + at, top + down * size + n, color);
-    }
-  });
-  // First what is around it, so that it stands out from every sky.
-  each((at, row) => {
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) canvas.set(at + dx, row + dy, 0x10182c, 0.45);
-  });
-  each((at, row, color) => canvas.set(at, row, open ? color : shade(mix(color, grey(color), 0.7), 0.42)));
+  const fine = canvas.fine ?? canvas;
+  const rows = EMBLEMS[rule];
+  const large = size === 1 ? rows : rows.flatMap((row) => Array<string>(size).fill([...row].map((sign) => sign.repeat(size)).join("")));
+  const [left, top] = [Math.round(x * 2 - large[0]!.length / 2), Math.round(y * 2 - large.length / 2)];
+  fine.figure(() => stamp(fine, left, top, large, INKS, open ? undefined : (color) => shade(mix(color, grey(color), 0.7), 0.42)));
 }

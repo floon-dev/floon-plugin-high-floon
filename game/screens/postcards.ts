@@ -1,12 +1,14 @@
-// Small pictures of the lands, for the overview. Each is painted twice
-// as large, and made smaller: so it stays soft and one can tell what is on it.
+// Small pictures of the lands, for the overview. Each is painted twice as
+// large, and made smaller: so more of the land is on it. Its colors are not
+// blended, as a cell shows only two: the picture would be a blur.
 
 import { Canvas, type Color } from "../canvas";
+import { apart } from "../cells";
 import { Flight } from "../flight";
 import { ENDLESS } from "../record";
 import { Scene } from "../scene";
 
-const LARGER = 4;
+const LARGER = 2;
 /** How much more of the sky is painted than shown: what is on the ground matters. */
 const HIGHER = 1.4;
 /** Always the same place in each land. */
@@ -15,7 +17,7 @@ const PLACE = 7;
 export class Postcards {
   private all: (Uint32Array | undefined)[] = [];
   private wide = 0;
-  private high = 0;
+  high = 0;
   private shape = 1;
 
   /** The pictures have this size now, in pixels; paints one of those still missing, or `only` this one. */
@@ -36,25 +38,23 @@ export class Postcards {
 
   private paint(level: number): Uint32Array {
     const { wide, high } = this;
-    const large = new Canvas(wide * 2, Math.ceil(high * HIGHER), this.shape);
+    const large = new Canvas(Math.ceil((wide * LARGER) / 2), Math.ceil((high * LARGER * HIGHER) / 4), this.shape);
     const top = large.height - high * LARGER;
     new Scene().draw(large, new Flight(PLACE, { level }), undefined, [], false, 0);
     const small = new Uint32Array(wide * high);
-    for (let y = 0; y < high; y++) for (let x = 0; x < wide; x++) small[y * wide + x] = middleOf(large, x * LARGER, top + y * LARGER);
+    for (let y = 0; y < high; y++) for (let x = 0; x < wide; x++) small[y * wide + x] = mostOf(large, x * LARGER, top + y * LARGER);
     return small;
   }
 }
 
-function middleOf(canvas: Canvas, left: number, top: number): Color {
-  let [red, green, blue] = [0, 0, 0];
-  for (let y = top; y < top + LARGER; y++) {
-    for (let x = left; x < left + LARGER; x++) {
-      const color = canvas.get(x, y);
-      red += color >> 16;
-      green += (color >> 8) & 255;
-      blue += color & 255;
-    }
+/** The one of the colors there that is nearest to the others. */
+function mostOf(canvas: Canvas, left: number, top: number): Color {
+  let best = 0, least = Infinity;
+  for (let one = 0; one < LARGER * LARGER; one++) {
+    const color = canvas.get(left + (one % LARGER), top + Math.floor(one / LARGER));
+    let far = 0;
+    for (let y = top; y < top + LARGER; y++) for (let x = left; x < left + LARGER; x++) far += apart(color, canvas.get(x, y));
+    if (far < least) [best, least] = [color, far];
   }
-  const count = LARGER * LARGER;
-  return (Math.round(red / count) << 16) | (Math.round(green / count) << 8) | Math.round(blue / count);
+  return best;
 }

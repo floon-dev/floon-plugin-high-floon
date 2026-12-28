@@ -57,7 +57,7 @@ export function drawMap(canvas: Canvas, progress: Progress, balloon: Balloon, ca
   const plan = planOf(canvas);
   const inside = plan.cards[0]!;
   const edge = plan.framed ? 1 : 0;
-  cards.all.prepare(inside.wide - edge * 2, (inside.tall - 1 - edge * 2) * 2, canvas.shape);
+  cards.all.prepare((inside.wide - edge * 2) * 2, (inside.tall - 1 - edge * 2) * 4, canvas.shape);
 
   const arrived = Object.keys(progress.levels).length;
   const medals = Object.values(progress.levels).reduce((sum, one) => sum + one.medal, 0);
@@ -81,13 +81,17 @@ function drawCard(canvas: Canvas, area: Area, framed: boolean, level: number, pr
   else fill(canvas, area, back);
   const high = (tall - 1 - edge * 2) * 2;
   canvas.clearCells(x + edge, row + edge, wide - edge * 2, high / 2);
-  for (let across = 0; across < wide - edge * 2; across++) {
-    // The flight without an end leads through all of them.
-    const which = level === ENDLESS ? Math.floor((across / (wide - edge * 2)) * ENDLESS) : level;
-    const from = level === ENDLESS ? (across % (cardsWide(wide, edge) || 1)) : across;
-    for (let y = 0; y < high; y++) {
-      const color = cards.at(which, from, level === ENDLESS ? y + Math.max(0, area.wide >> 5) : y) ?? NAVY;
-      canvas.set(x + edge + across, (row + edge) * 2 + y, open ? (marked ? color : shade(color, 0.82)) : shade(mix(color, grey(color), 0.75), 0.34));
+  const fine = canvas.fine ?? canvas;
+  const room = (wide - edge * 2) * 2;
+  // The flight without an end leads through all of them.
+  const part = level === ENDLESS ? room / ENDLESS : room;
+  // Low in the sky: without clouds, and with the light of each.
+  const from = level === ENDLESS ? Math.round(cards.high * 0.28) : 0;
+  for (let across = 0; across < room; across++) {
+    const which = level === ENDLESS ? Math.floor(across / part) : level;
+    for (let y = 0; y < high * 2; y++) {
+      const color = cards.at(which, Math.floor(across % part), from + y) ?? NAVY;
+      fine.set((x + edge) * 2 + across, (row + edge) * 4 + y, open ? (marked ? color : shade(color, 0.82)) : shade(mix(color, grey(color), 0.75), 0.34));
     }
   }
   // Where one is: the first not arrived at yet.
@@ -123,10 +127,6 @@ function drawCard(canvas: Canvas, area: Area, framed: boolean, level: number, pr
   if (!framed && marked) for (let y = row; y < row + tall; y++) canvas.text(x - 1, y, "▐", { color: GOLD });
 }
 
-function cardsWide(wide: number, edge: number): number {
-  return Math.floor((wide - edge * 2) / ENDLESS);
-}
-
 /** All about the marked one. */
 function drawSide(canvas: Canvas, area: Area, progress: Progress, cards: Postcards, time: number): void {
   const n = progress.level;
@@ -156,12 +156,13 @@ function drawSide(canvas: Canvas, area: Area, progress: Progress, cards: Postcar
   const high = last - row - 21;
   if (level && high >= 5) {
     const tall = Math.min(12, high);
-    cards.prepare(area.wide - 2, tall * 2, canvas.shape, n);
+    cards.prepare((area.wide - 2) * 2, tall * 4, canvas.shape, n);
+    const fine = canvas.fine ?? canvas;
     canvas.clearCells(area.x + 1, row, area.wide - 2, tall);
-    for (let across = 0; across < area.wide - 2; across++) {
-      for (let y = 0; y < tall * 2; y++) {
+    for (let across = 0; across < (area.wide - 2) * 2; across++) {
+      for (let y = 0; y < tall * 4; y++) {
         const color = cards.at(n, across, y) ?? BOX;
-        canvas.set(area.x + 1 + across, row * 2 + y, open ? color : shade(mix(color, grey(color), 0.75), 0.4));
+        fine.set((area.x + 1) * 2 + across, row * 4 + y, open ? color : shade(mix(color, grey(color), 0.75), 0.4));
       }
     }
     row += tall;

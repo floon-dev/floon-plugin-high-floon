@@ -92,6 +92,6 @@ export function isLike(a: Color, b: Color): boolean {
 }
 
 /** How different two colors are. */
-function apart(a: Color, b: Color): number {
+export function apart(a: Color, b: Color): number {
   return Math.abs((a >> 16) - (b >> 16)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs((a & 255) - (b & 255));
 }
