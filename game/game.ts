@@ -37,8 +37,9 @@ const KEEPS = 0.24;
 const LEAST = { columns: 56, rows: 16 };
 
 /**
- * So long without a key, in seconds, and near the ground: nobody is there, as
- * the terminal does not say. To let go at the top and catch it at the last
+ * So long without a key, in seconds, and near the ground: nobody is there.
+ * The terminal tells when they go to another tab or window, not when they
+ * walk away from this one. To let go at the top and catch it at the last
  * moment takes two.
  */
 const GONE = 3.5;
