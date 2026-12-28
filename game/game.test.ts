@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Agent, Status } from "../status";
-import { Canvas } from "./canvas";
+import { Canvas, type Link } from "./canvas";
 import { Game } from "./game";
 import { keysIn, shapeIn, unfinishedIn, type Key } from "./keys";
-import { LEVELS } from "./levels";
+import { LEVELS, TIPS } from "./levels";
 import { canFly, ENDLESS, nothingYet, owed, readProgress, writeProgress, type Progress } from "./record";
 import { UPGRADES } from "./upgrades";
 import { grouped, lastOf, wrap } from "./words";
@@ -133,7 +133,7 @@ test("a flight counts for the record, and its stars open balloons", () => {
   game.key("up");
   expect(game.mode).toBe("over");
   play(game, 1.5, false);
-  expect(shown(game)).toContain("A new balloon is yours");
+  expect(shown(game)).toContain("New balloon: Sky blue");
   game.key("up");
   expect(game.mode).toBe("fly");
 });
@@ -161,7 +161,7 @@ test("keys, a held mouse button and what is unknown", () => {
   expect(keysIn("\x1b[A\x1b[B\x1b[C\x1b[D")).toEqual([]);
   expect(keysIn(" p")).toEqual(["pause"]);
   expect(keysIn("\x1b[<2;10;5M\x1b[<2;10;5m")).toEqual(["right"]);
-  expect(keysIn("\x1b[<0;10;5M\x1b[<32;11;5M\x1b[<0;11;5m\x1b[<64;1;1M")).toEqual(["hold", "release"]);
+  expect(keysIn("\x1b[<0;10;5M\x1b[<32;11;5M\x1b[<0;11;5m\x1b[<64;1;1M")).toEqual([{ x: 9, row: 4 }, "release"]);
   expect(keysIn("\x1b")).toEqual(["back"]);
   expect(keysIn("\x1b[5~\x1b[1;5Pz")).toEqual([]);
 });
@@ -234,7 +234,7 @@ test("the pause key stops a flight at any time and lets it go on", () => {
   game.key("up");
   game.key("pause");
   expect(game.mode).toBe("pause");
-  expect(shown(game)).toContain("Space flies on");
+  expect(shown(game)).toContain("Fly on");
   // Held down, it does not go on and off.
   game.tick(0.5);
   for (let n = 0; n < 20; n++) {
@@ -281,7 +281,7 @@ test("arriving opens the next level, and what was reached is there after a resta
   win(game, false);
   expect(game.mode).toBe("won");
   play(game, 2, false);
-  expect(shown(game)).toContain("You arrived in Localhost");
+  expect(shown(game)).toContain("LOCALHOST COMPLETE");
   const again = open();
   again.key("up");
   // First what the boss left.
@@ -314,7 +314,7 @@ test("a boss that was reached can be tried again from there, or the level from i
   const game = started();
   expect(game.flight.toBoss).toBeGreaterThan(1000);
   record.bosses = [0];
-  for (const [key, near] of [["up", true], ["boost", false]] as const) {
+  for (const [key, near] of [["pause", true], ["boost", false]] as const) {
     const again = new Game(structuredClone(record), () => {}, () => 4);
     again.key("down");
     expect(again.mode).toBe("map");
@@ -345,18 +345,87 @@ test("the overview says where one is, and flies only where one was or is next", 
   const record = { ...structuredClone(RECORD), level: 1, levels: { 0: { medal: 3, best: 4200 } } } as Progress;
   const game = new Game(record, () => {}, () => 4);
   game.key("down");
-  for (const part of ["1 of 12", "2 · San Francache", "Not flown to the end yet"]) expect(shown(game)).toContain(part);
+  for (const part of ["1 of 12", "2 · San Francache", "Not met yet"]) expect(shown(game)).toContain(part);
   game.key("left");
-  for (const part of ["LEGACY CODE", "4,200", "Gold"]) expect(shown(game)).toContain(part);
+  for (const part of ["LEGACY CODE", "4,200", "3 of 36 medals"]) expect(shown(game)).toContain(part);
   game.key("right");
   game.key("right");
-  expect(shown(game)).toContain("Arrive in San Francache first");
-  game.key("up");
+  expect(shown(game)).toContain("Arrive in San Francache");
+  game.key("take");
   expect(game.mode).toBe("map");
   // Back on the title it is the next one again.
-  game.key("down");
+  game.key("quit");
   expect([game.mode, record.level]).toEqual(["title", 1]);
   expect([canFly(record, 2), canFly(record, ENDLESS)]).toEqual([false, true]);
+});
+
+test("in the overview the keys lead to the sides and up and down, and out of it", () => {
+  const record = { ...structuredClone(RECORD), level: 1 } as Progress;
+  const game = new Game(record, () => {}, () => 4);
+  game.key("down");
+  const at = (key: Key) => (game.key(key), record.level);
+  expect([at("down"), at("down"), at("down"), at("down")]).toEqual([5, 9, ENDLESS, ENDLESS]);
+  expect([at("up"), at("up"), at("up"), at("up"), at("left"), at("left")]).toEqual([8, 4, 0, 0, ENDLESS, 11]);
+  expect(game.mode).toBe("map");
+  game.key("quit");
+  expect([game.mode, game.done]).toEqual(["title", false]);
+});
+
+test("what is drawn as a button or a card can be clicked", () => {
+  const record = { ...structuredClone(RECORD), level: 1 } as Progress;
+  const game = new Game(record, () => {}, () => 4);
+  // Clicks in the middle of what says or does this.
+  const click = (which: (one: Link) => boolean) => {
+    const canvas = new Canvas(160, 44);
+    game.draw(canvas);
+    const one = canvas.links.find(which)!;
+    game.press({ x: one.x + (one.wide >> 1), row: one.row + (one.tall >> 1) });
+  };
+  click((one) => one.does === "down");
+  expect(game.mode).toBe("map");
+  // Beside the cards nothing happens; a click marks one, another one flies there.
+  game.press({ x: 0, row: 43 });
+  click((one) => one.does === 7);
+  expect([game.mode, record.level]).toEqual(["map", 7]);
+  click((one) => one.does === 7);
+  expect(game.mode).toBe("map");
+  click((one) => one.does === "quit");
+  expect(game.mode).toBe("title");
+  click((one) => one.does === "boost");
+  expect(game.mode).toBe("keys");
+  click((one) => one.does === "take");
+  click((one) => one.does === "down");
+  click((one) => one.does === 0);
+  expect([game.mode, record.level]).toEqual(["fly", 0]);
+  // In flight every click is the burner, wherever it is.
+  const before = game.flight.y;
+  game.press({ x: 80, row: 20 });
+  for (let n = 0; n < 30; n++) game.tick(1 / 60);
+  expect(game.flight.y).toBeGreaterThan(before);
+});
+
+test("the keys are listed on the title and in a pause", () => {
+  const game = new Game(structuredClone(RECORD), () => {}, () => 4);
+  game.key("boost");
+  for (const [columns, rows] of [[56, 16], [160, 44]] as const) expect(shown(game, columns, rows)).toContain("Throw a sandbag");
+  game.key("pause");
+  expect(game.mode).toBe("title");
+  game.tick(0.5);
+  game.key("pause");
+  expect(game.mode).toBe("fly");
+  game.tick(0.5);
+  game.key("pause");
+  expect(shown(game)).toContain("Drink an espresso");
+});
+
+test("after a fall it says what helps against what it was", () => {
+  const game = started();
+  game.flight.told.by = "goose";
+  game.flight.over = true;
+  game.tick(0.05);
+  play(game, 2, false);
+  expect(shown(game)).toContain("Birds: D shoots them");
+  for (const by of Object.keys(TIPS)) expect(TIPS[by]!.length).toBeLessThanOrEqual(54);
 });
 
 test("every level is drawn, by day and by night", () => {
@@ -442,9 +511,9 @@ test("each level remembers that its boss was reached", () => {
   const record = { ...structuredClone(RECORD), levels: { 0: { medal: 1, best: 5 } }, bosses: [0, 1], level: 0 } as Progress;
   const game = new Game(record, () => {}, () => 4);
   game.key("down");
-  for (const part of ["Bronze", "W flies from there"]) expect(shown(game)).toContain(part);
+  for (const part of ["To the boss", "From the start"]) expect(shown(game)).toContain(part);
   game.key("right");
-  expect(shown(game)).toContain("W flies from there");
+  expect(shown(game)).toContain("To the boss");
 });
 
 test("the texts of agents can not steer the terminal, and wide signs keep their place", () => {

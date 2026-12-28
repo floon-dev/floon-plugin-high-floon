@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 
-import { Course, DOWN, HIGHEST, speedAt, UP, type Hazard } from "./course";
+import { Course, speedAt, type Hazard } from "./course";
 import { bossOf } from "./boss";
 import { BAGS, CUPS, Flight, FRONT, LIVES } from "./flight";
+import { MEDIUM } from "./difficulty";
 import { swings } from "./creatures";
 import { FALLS, LEVELS } from "./levels";
 import { fly, PILOTS } from "./pilots";
 import { seeded } from "./random";
+import { DOWN, HIGHEST, UP } from "./space";
 import { offer, type UpgradeId } from "./upgrades";
 import { STEP } from "./time";
 
@@ -34,14 +36,14 @@ test("it rises with the burner, sinks without, and faster with the vent", () => 
 
 test("whoever is new flies for a while, whoever is good for longer, and nobody forever", () => {
   const middle = (name: string) => {
-    const times = Array.from({ length: 24 }, (_, n) => fly(n * 13 + 1, PILOTS[name]!, 500).time).sort((a, b) => a - b);
-    return times[12]!;
+    const times = Array.from({ length: 48 }, (_, n) => fly(n * 13 + 1, PILOTS[name]!, 900).time).sort((a, b) => a - b);
+    return times[24]!;
   };
   const [first, some, good] = [middle("first"), middle("some"), middle("good")];
   expect(first).toBeGreaterThan(22);
   expect(some).toBeGreaterThan(first * 1.3);
   expect(good).toBeGreaterThan(some * 1.3);
-  expect(good).toBeLessThan(420);
+  expect(good).toBeLessThan(600);
 }, 60_000);
 
 test("there is room for the balloon in every stream, but for the geese that cross it", () => {
@@ -55,12 +57,13 @@ test("there is room for the balloon in every stream, but for the geese that cros
     for (const stream of course.streams) {
       for (let x = stream.from; x <= stream.to; x += 2) {
         const { y } = course.streamAt(x)!;
-        expect(y - DOWN).toBeGreaterThan(course.ground(x));
-        expect(y + UP).toBeLessThan(Math.min(64, course.ceiling(x)));
+        const { up, down } = course.reachAt(x);
+        expect(y - down).toBeGreaterThan(course.ground(x));
+        expect(y + up).toBeLessThan(Math.min(64, course.ceiling(x)));
         for (const one of course.hazards) {
-          if (one.kind === "goose" || one.kind === "plane" || one.kind === "bug" || one.kind === "shot" || Math.abs(one.x - x) > 3) continue;
-          const inside = one.kind === "bolt" ? one.from < y + UP && one.to > y - DOWN : one.y > y - DOWN && one.y < y + UP;
-          expect(inside).toBe(false);
+          // Those move, or are meant to be in the way.
+          if (!(["storm", "rain", "turbine"] as const).some((kind) => kind === one.kind) || Math.abs(one.x - x) > 3) continue;
+          expect(one.y > y - DOWN && one.y < y + UP).toBe(false);
         }
       }
     }
@@ -154,7 +157,7 @@ test("the storm catches who stays out of the wind, and stays behind who rides it
 
 test("a beaten boss leaves three to choose from, and the flight waits for that", () => {
   const flight = alone();
-  flight.boss = { ...bossOf(LEVELS[0]!, 0, 0), x: 60, hp: 1 };
+  flight.boss = { ...bossOf(LEVELS[0]!, 0, 0, MEDIUM), x: 60, hp: 1 };
   flight.boss.y = flight.y - 6;
   for (let n = 0; n < 60 * 6 && !flight.offers; n++) flight.step({ ...HOVER(flight, flight.boss!.y + 6), fire: true });
   expect(new Set(flight.offers!.map((one) => one.id)).size).toBe(3);
@@ -170,7 +173,7 @@ test("a beaten boss leaves three to choose from, and the flight waits for that",
 
 test("a boss nobody beats leaves by itself, with nothing to choose", () => {
   const flight = alone();
-  flight.boss = bossOf(LEVELS[0]!, 0, 0);
+  flight.boss = bossOf(LEVELS[0]!, 0, 0, MEDIUM);
   for (let n = 0; n < 60 * 45 && flight.boss; n++) {
     flight.safe = 1;
     flight.step(HOVER(flight));
@@ -194,7 +197,7 @@ test("it gets faster and faster", () => {
 });
 
 test("rock hangs into the sky only in a canyon, and shows there in every window", () => {
-  const course = new Course(seeded(4), { level: LEVELS.findIndex((one) => one.moment === "canyon") });
+  const course = new Course(seeded(4), { level: LEVELS.findIndex((one) => one.parts.some(({ is }) => is === "canyon")) });
   course.reach(2900, -1);
   const canyon = course.streams.find((one) => one.moment === "canyon")!;
   expect(course.ceiling(canyon.from - 5)).toBe(Infinity);

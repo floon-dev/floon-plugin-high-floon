@@ -5,10 +5,16 @@ import { drawBalloon } from "./balloons";
 import { BIRDS, BUGS, PLANES } from "./creatures";
 import { BOSS, LOADS, seen, STAYS, type Boss } from "./boss";
 import { mix, shade, type Color } from "./canvas";
-import { clamp, DOWN, SIZE, SKY, UP, type Gift, type Hazard, type Ring } from "./course";
+import { SIZE, type Gift, type Hazard, type Ring } from "./course";
 import { FLARE_SPEED, FRONT, type Bag } from "./flight";
-import { boltAt, heightOf, STORM, stormAt } from "./hits";
+import { heightOf, sideOf, STORM, stormAt } from "./hits";
 import type { Light } from "./light";
+import { CHASERS } from "./levels";
+import { drawOwn } from "./looks";
+import { drawBarrel } from "./looks/climb";
+import { drawHat } from "./looks/hats";
+import { drawSnowball } from "./looks/ice";
+import { clamp, DOWN, UP } from "./space";
 import { chance, disc, puffs, sprite, within, type View } from "./view";
 
 /** An agent, as a balloon far away. */
@@ -28,18 +34,21 @@ export function drawFriends({ canvas, scale, time, light }: View, friends: Frien
   });
 }
 
-
-
-
-
-
 export function drawHazard(view: View, one: Hazard): void {
   const { canvas, flight, light, scale, across, time, rest } = view;
   // Where it is by now, and not where it was at the last step.
   const x = one.kind === "shot" && !one.thrown ? view.near(one.x, one.speed.x) : one.thrown ? view.near(one.x, one.thrown.x) : view.x(one.x);
   const y = view.y(heightOf(one, flight.time) + (one.thrown?.y ?? (one.kind === "shot" ? one.speed.y : 0)) * rest);
-  if (x < -60 || (x > canvas.width + 30 && one.kind !== "plane")) return;
+  const half = sideOf(one) * across;
+  if (x + half < -60 || (x - half > canvas.width + 30 && one.kind !== "plane")) return;
   switch (one.kind) {
+    case "block":
+    case "wall":
+    case "void":
+    case "icicle":
+    case "snowman":
+    case "bar":
+      return drawOwn(view, one, x, y);
     case "bug": {
       const { looks, colors } = BUGS[one.is];
       const blinks = Math.floor(time * 6 + one.phase) % 2 === 0;
@@ -47,17 +56,10 @@ export function drawHazard(view: View, one: Hazard): void {
       sprite(canvas, x - 3, y - 3, looks[Math.floor(within(time * 16 + one.phase, looks.length))]!, { ...colors, "#": body, e: blinks ? 0xff3b5c : 0xffffff });
       break;
     }
-    case "bolt": {
-      const state = boltAt(one, flight);
-      const [top, bottom] = [view.y(Math.min(one.to, SKY + 1)), view.y(Math.max(one.from, flight.course.ground(one.x)))];
-      if (state === "strikes") return drawBolt(view, one, x, top, bottom);
-      // It shows where it will strike.
-      const lit = state === "gathers" && Math.floor(time * 14) % 2 === 0;
-      for (let row = Math.max(0, top); row <= bottom; row++) if ((row + Math.floor(time * 20)) % 4 < 2) canvas.set(x, row, 0xfff07a, lit ? 0.85 : 0.3);
-      break;
-    }
     case "shot": {
       if (one.homes) return sprite(canvas, x - 3, y - 3, BUGS.beetle.looks[Math.floor(time * 16) % 2]!, { "#": 0xff7a4a, w: 0xffe9d0, e: 0xffffff, t: 0x8a2a1c, l: 0x5a1c14 });
+      if (one.cold) return drawSnowball(view, x, y);
+      if (one.barrel) return drawBarrel(view, x, y);
       const size = SIZE.shot * scale;
       const glow = Math.floor(time * 20) % 2 === 0 ? 0xff5a3c : 0xff9a3c;
       disc(canvas, x, y, size, glow, 1, 2);
@@ -136,7 +138,7 @@ export function drawHazard(view: View, one: Hazard): void {
 
 function drawBolt({ canvas, flight, time }: View, one: Hazard, x: number, top: number, bottom: number): void {
   let at = x;
-  const kind = Math.floor((flight.time + ("phase" in one ? one.phase : 0)) / STORM.every);
+  const kind = Math.floor((flight.time + ("phase" in one ? (one.phase ?? 0) : 0)) / STORM.every);
   for (let row = Math.max(0, top); row <= bottom; row++) {
     if (row % 3 === 0) at += Math.round((chance(row, kind) - 0.5) * 4);
     at = clamp(at, x - 3, x + 3);
@@ -228,7 +230,7 @@ export function drawChute({ canvas, x: across, y: up }: View, x: number, y: numb
 }
 
 export function drawAura({ canvas, flight, scale, time, near, y, rest }: View): void {
-  const at = { x: near(flight.x, flight.speed), y: y(flight.y + flight.speedUp * rest - 1.5) };
+  const at = { x: near(flight.x, flight.speed), y: y(flight.middle + flight.speedUp * rest) };
   const size = 8.5 * scale;
   const color = flight.jet > 0 ? GOLD : 0xc98a5a;
   const ends = Math.max(flight.jet, flight.boost) < (flight.jet > 0 ? 1.4 : 0.5) && Math.floor(time * 8) % 2 === 0;
@@ -240,34 +242,35 @@ export function drawAura({ canvas, flight, scale, time, near, y, rest }: View): 
   }
 }
 
-/** The light under a storm. */
-export function gloomy(light: Light, part: number): Light {
+/** The light under what follows, in its color. */
+export function gloomy(light: Light, part: number, tints: Color): Light {
   if (part < 0.02) return light;
-  const dim = (color: Color, by: number) => mix(color, 0x1a1530, part * by);
+  const dim = (color: Color, by: number) => mix(color, tints, part * by);
   return {
     ...light, high: dim(light.high, 0.7), middle: dim(light.middle, 0.55), low: dim(light.low, 0.4),
     tint: dim(light.tint, 0.6), dip: Math.min(0.85, light.dip + part * 0.25), cloud: dim(light.cloud, 0.5),
   };
 }
 
-/** The storm that follows: a wall of cloud from the left. */
+/** What follows: a wall of cloud, sand or snow from the left. */
 export function drawFront({ canvas, flight, near: along, scale, across, time }: View, near: number, lightning: number): void {
+  const { edge: outer, deep: inner, flashes } = CHASERS[flight.place.chaser ?? "storm"];
   const edge = along(flight.front + FRONT.near - 4, flight.speed);
-  if (edge < -14 * across) return;
+  if (edge < -(14 + Math.abs(flight.leans(0))) * across) return;
   for (let row = 0; row < canvas.height; row++) {
     const metre = row / scale;
     const puff = Math.sin(metre / 3.1 + time * 1.3) * 2.2 + Math.sin(metre / 7.3 - time * 0.8) * 3 + Math.sin(metre / 1.3 + time * 2.1) * 0.7;
-    const end = edge + Math.round(puff * across);
+    const end = edge + Math.round((puff + flight.leans((canvas.height - 1 - row) / scale)) * across);
     const deep = 13 * across;
     for (let column = 0; column <= Math.min(canvas.width - 1, end + Math.round(4 * across)); column++) {
       const inside = (end - column) / deep;
       const swirl = Math.sin(column / across / 4 + metre / 5 + time) * Math.sin(metre / 3.7 - column / across / 6 - time * 0.7);
-      let color = mix(0x4a4168, 0x171226, clamp(inside + swirl * 0.18, 0, 1));
-      if (lightning > 0) color = mix(color, 0xcbb8ff, lightning * 0.55 * clamp(0.6 + swirl, 0, 1));
+      let color = mix(outer, inner, clamp(inside + swirl * 0.18, 0, 1));
+      if (flashes && lightning > 0) color = mix(color, 0xcbb8ff, lightning * 0.55 * clamp(0.6 + swirl, 0, 1));
       canvas.set(column, row, color, inside >= 0 ? 0.96 : 0.96 * (1 + inside * 3.2));
     }
   }
-  if (lightning > 0.35 && near > 0.1) {
+  if (flashes && lightning > 0.35 && near > 0.1) {
     let at = edge - 3 * across;
     const kind = Math.floor(time * 3);
     for (let row = 0; row < canvas.height; row++) {
@@ -290,7 +293,7 @@ export function drawBag({ canvas, near, y: up, rest }: View, { x, y, speed }: Ba
 }
 
 export function drawShield({ canvas, flight, scale, time, near, y, rest }: View): void {
-  const at = { x: near(flight.x, flight.speed), y: y(flight.y + flight.speedUp * rest - (DOWN - UP) / 2) };
+  const at = { x: near(flight.x, flight.speed), y: y(flight.y + flight.speedUp * rest + ((flight.turned ? 1 : -1) * (DOWN - UP)) / 2) };
   const size = 8.4 * scale;
   const steps = Math.ceil(size * 7);
   for (let n = 0; n < steps; n++) {
@@ -298,6 +301,15 @@ export function drawShield({ canvas, flight, scale, time, near, y, rest }: View)
     const shine = 0.28 + 0.34 * Math.max(0, Math.sin(angle * 2 + time * 3));
     canvas.set(Math.round(at.x + Math.cos(angle) * size * canvas.shape * 0.86), Math.round(at.y + Math.sin(angle) * size), 0x9fe8ff, shine);
   }
+}
+
+/** Its eye and its mouth, for where it is dark. */
+export function drawGlare(view: View, boss: Boss): void {
+  const { canvas, scale, across } = view;
+  const [x, y] = [view.near(boss.x, view.flight.speed), view.y(boss.y)];
+  const [wide, tall] = [BOSS.x * across * boss.size, BOSS.y * scale * boss.size];
+  disc(canvas, Math.round(x - wide * 0.58), Math.round(y - tall * 0.28), 1.3 * scale, 0xff3b3b, 1, 2.6);
+  if (boss.beaten === undefined && boss.loads < LOADS) disc(canvas, Math.round(x - wide * 0.86), Math.round(y + tall * 0.2), 2 * scale, 0xffb03c, 1, 2.4);
 }
 
 /** An airship that looks ahead angrily. */
@@ -330,6 +342,8 @@ export function drawBoss(view: View, boss: Boss): void {
       canvas.set(x + dx, y + dy, color, part);
     }
   }
+  const struck = boss.struck > 0;
+  drawHat(view, boss.is.hat, x - wide * 0.4, y - tall * 0.86, Math.max(1, Math.round((wide * 1.1) / 13)), part, (color) => (struck ? mix(color, 0xffffff, 0.75) : falls ? mix(color, 0x2a2028, 0.5) : color));
   // The cabin below, the mouth it fires from, and an eye with its brow.
   for (let dx = -Math.round(wide * 0.3); dx <= wide * 0.2; dx++) canvas.column(x + dx, Math.round(y + tall), Math.round(y + tall + 2.2 * scale), dx % 4 === 0 ? 0xffe9a0 : 0x2b2f3f, part);
   const mouth = { x: Math.round(x - wide * 0.86), y: Math.round(y + tall * 0.2) };
@@ -344,7 +358,7 @@ export function drawBoss(view: View, boss: Boss): void {
   if (part > 0.5 && name.length + 2 < wide * 1.25) canvas.text(Math.round(x + wide * 0.12 - name.length / 2), Math.floor(y / 2), ` ${name} `, { color: 0xffffff, back: mix(second, 0x000000, 0.45), bold: true });
   if (boss.age > 1.2 && boss.age < 4.4 && boss.beaten === undefined) {
     const says = `“${boss.returned ? "I'm back" : boss.is.says}”`;
-    canvas.text(clamp(x - Math.floor(says.length / 2), 0, canvas.columns - says.length - 2), Math.max(4, Math.floor((y - tall - 5) / 2)), ` ${says} `, { color: 0x23262f, back: 0xffffff, bold: true });
+    canvas.text(clamp(x - Math.floor(says.length / 2), 0, canvas.columns - says.length - 2), Math.max(4, Math.floor((y - tall - 5) / 2) - 3), ` ${says} `, { color: 0x23262f, back: 0xffffff, bold: true });
   }
   if (falls && Math.random() < 0.9) disc(canvas, x + (Math.random() - 0.5) * wide * 1.6, y + (Math.random() - 0.5) * tall * 1.6, (1.5 + Math.random() * 2.5) * scale, Math.random() < 0.5 ? 0xffb03c : 0xfff3b0, 0.95, 1.6);
 }

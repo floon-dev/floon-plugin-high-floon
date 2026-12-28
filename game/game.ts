@@ -3,25 +3,27 @@
 
 import type { Agent, Status } from "../status";
 import { BALLOONS, openAt, type Balloon } from "./balloons";
-import { grey, mix, shade, type Canvas } from "./canvas";
-import { arrivalLines, fallLines, type Ending } from "./endings";
+import { grey, mix, shade, type Canvas, type Link } from "./canvas";
 import { Flight } from "./flight";
 import { drawAgents, drawAlarm, drawArms, drawHints, drawTop } from "./hud";
-import type { Key } from "./keys";
+import type { Key, Press } from "./keys";
 import { widthOf, write } from "./letters";
-import { ARRIVALS, FALLS, LEVELS } from "./levels";
-import { drawMap, PANEL } from "./map";
-import { drawOffers } from "./offers";
-import { colorOf, DIM, GOLD, GOOD, panel } from "./panel";
-import { pauseLines, waitingIn, type Pause } from "./pauses";
+import { ARRIVALS, FALLS, LEVELS, TIPS } from "./levels";
 import { Autopilot, PILOTS } from "./pilots";
 import { canFly, ENDLESS, owed, reached, type Medal, type Progress } from "./record";
 import { Scene } from "./scene";
+import { drawControls } from "./screens/controls";
+import { drawMap, stepOf } from "./screens/map";
+import { drawOffers } from "./screens/offers";
+import { drawPause, waitingIn, type Pause } from "./screens/pauses";
+import { Postcards } from "./screens/postcards";
+import { drawArrival, drawFall, type Ending } from "./screens/results";
+import { drawTitle } from "./screens/title";
+import { colorOf, DIM, GOLD, GOOD } from "./screens/ui";
 import { STEP } from "./time";
-import { drawTitle } from "./title";
 import { offer, type Upgrade } from "./upgrades";
 
-type Mode = "title" | "map" | "fly" | "pick" | "pause" | "count" | "over" | "won";
+type Mode = "title" | "keys" | "map" | "fly" | "pick" | "pause" | "count" | "over" | "won";
 
 /** How long a tap burns, and a key held down until it repeats again. */
 const TAP = 0.21;
@@ -62,8 +64,10 @@ export class Game {
   private lastTap = 0;
   private lastPause = -1;
   private count = 0;
-  /** What is behind the overview. */
-  private land: Canvas | undefined;
+  /** The lands on the cards of the overview, and the marked one, larger. */
+  private readonly postcards = { all: new Postcards(), one: new Postcards() };
+  /** What can be clicked in the picture that is shown. */
+  private links: readonly Link[] = [];
   /** What a beaten boss left, to choose from before the next level. */
   private gains: Upgrade[] | undefined;
   /** Which of the offers is marked. */
@@ -125,21 +129,29 @@ export class Game {
     if (key === "leave" && flies) return this.stop({ why: "key" });
     if (key === "quit" || key === "leave") {
       // It is beside W and A: in the middle of a flight it does nothing.
-      if (!flies) this.done = true;
+      if (this.mode === "map" || this.mode === "keys") this.title();
+      else if (!flies) this.done = true;
       return;
     }
-    const goes = key === "up" || key === "hold" || key === "take";
+    // Where W does not lead up from one thing to another, it goes on too.
+    const takes = key === "hold" || key === "take" || pauses;
+    const goes = takes || key === "up";
     switch (this.mode) {
       case "title":
         if (goes) this.start(key);
         if (key === "down") this.look();
         if (key === "left" || key === "right") this.choose(key === "left" ? -1 : 1);
+        if (key === "boost") this.turn("keys");
+        break;
+      case "keys":
+        if (goes || key === "back" || key === "boost") this.turn("title");
         break;
       case "map":
-        if (key === "left" || key === "right") this.mark(key === "left" ? -1 : 1);
-        if (key === "down" || key === "back") this.title();
+        if (key === "left" || key === "right") this.mark(stepOf(this.progress.level, key === "left" ? -1 : 1, 0));
+        if (key === "up" || key === "down") this.mark(stepOf(this.progress.level, 0, key === "up" ? -1 : 1));
+        if (key === "back") this.title();
         if (key === "boost" && this.isAtBoss(this.progress.level)) this.start(key, true);
-        if (goes && canFly(this.progress, this.progress.level)) this.start(key);
+        if (takes && canFly(this.progress, this.progress.level)) this.start(key);
         break;
       case "fly":
         if (key === "hold") this.held = true;
@@ -157,7 +169,6 @@ export class Game {
       case "pick": {
         const count = this.offers.length;
         if (key === "left" || key === "right") this.marked = (this.marked + (key === "left" ? -1 : 1) + count) % count;
-        if (pauses) this.stop({ why: "key" });
         // Whoever still taps from the fight sees what there is first.
         if (this.clock - this.since < 0.7 || repeats) break;
         if (goes) this.take(this.marked, key);
@@ -165,7 +176,7 @@ export class Game {
         break;
       }
       case "pause":
-        if ((pauses || (goes && !repeats)) && this.clock - this.since > 0.35) {
+        if (goes && !repeats && this.clock - this.since > 0.35) {
           this.goOn();
           this.held = key === "hold";
         }
@@ -188,6 +199,22 @@ export class Game {
         if (key === "down") this.look();
         if (key === "back") this.title();
     }
+  }
+
+  /** A click: on what is drawn there, or else as W, held down. */
+  press({ x, row }: Press): void {
+    const flies = this.mode === "fly" || this.mode === "count";
+    const does = flies ? undefined : this.links.find((one) => x >= one.x && x < one.x + one.wide && row >= one.row && row < one.row + one.tall)?.does;
+    if (typeof does === "string") return this.key(does);
+    if (does === undefined) {
+      // Beside the cards of a choice nothing is chosen.
+      if (this.mode !== "map" && this.mode !== "pick") this.key("hold");
+      return;
+    }
+    // One of the cards: a click marks it, another one takes it.
+    if (does === (this.mode === "map" ? this.progress.level : this.marked)) return this.key("take");
+    if (this.mode === "map") this.mark(does);
+    if (this.mode === "pick") this.marked = does;
   }
 
   private get offers(): Upgrade[] {
@@ -237,9 +264,9 @@ export class Game {
   }
 
   /** Marks another level; those not reached yet too, to see what comes. */
-  private mark(step: number): void {
-    const { progress } = this;
-    progress.level = (progress.level + step + ENDLESS + 1) % (ENDLESS + 1);
+  private mark(to: number): void {
+    if (to === this.progress.level) return;
+    this.progress.level = to;
     this.look();
   }
 
@@ -280,9 +307,14 @@ export class Game {
     this.save();
   }
 
+  /** Little moves in what is shown: a third of the pictures are enough. */
+  get isCalm(): boolean {
+    return this.mode === "map" || this.mode === "keys";
+  }
+
   /** Whether nothing has to move: it pauses, nobody looks, or nobody has touched it for long. */
   get rests(): boolean {
-    const long = this.mode === "title" || this.mode === "map" || this.mode === "over" || this.mode === "won";
+    const long = this.mode === "title" || this.mode === "keys" || this.mode === "map" || this.mode === "over" || this.mode === "won";
     return this.mode === "pause" || (long && (!this.isSeen || this.clock - this.lastKey > 25));
   }
 
@@ -364,9 +396,9 @@ export class Game {
     const { flight } = this;
     const { best: before } = this.progress;
     const { by, with: is } = flight.told;
-    const says = flight.boss && by === "shot" ? [`Rejected by ${flight.boss.is.name}`] : (FALLS[is ?? ""] ?? FALLS[by ?? "ground"])!;
+    const says = flight.boss && by === "shot" ? [`Rejected by ${flight.boss.is.name}`] : (FALLS[is ?? (by === "front" ? flight.place.chaser : by) ?? ""] ?? FALLS[by ?? "ground"])!;
     const best = flight.level === undefined && Math.floor(flight.score) > before;
-    this.end("over", { says: anyOf(says), best, before, opened: this.collect() });
+    this.end("over", { says: anyOf(says), tip: tipFor(by, is), best, before, opened: this.collect() });
   }
 
   /** The boss of a level is gone: it counts at once, whatever comes now. */
@@ -397,12 +429,15 @@ export class Game {
     if (this.rests) return;
     switch (this.mode) {
       case "title":
+      case "keys":
       case "map":
       case "won":
         this.run(seconds, () => {
           // It only shows itself: nothing happens to it.
           this.flight.safe = 9;
           this.flight.step({ ...this.autopilot.controls(this.flight), boost: false });
+          // No balloon is shown there, and so nothing happens to it either.
+          if (this.mode !== "won") this.flight.events = [];
           // It shows the land, not what is ahead: no boss, and so no end.
           if (this.flight.boss) {
             this.flight = this.shown();
@@ -415,7 +450,7 @@ export class Game {
         if (this.count <= 0) {
           this.turn("fly");
           this.lastKey = this.clock;
-          this.flight.speedUp = Math.max(this.flight.speedUp, 8);
+          this.flight.lift(8);
           this.flight.safe = Math.max(this.flight.safe, 0.7);
         }
         break;
@@ -465,24 +500,27 @@ export class Game {
   // What it looks like.
 
   draw(canvas: Canvas): void {
+    canvas.links.length = 0;
+    this.links = canvas.links;
     if (isTooSmall(canvas)) return drawTooSmall(canvas);
     if (this.mode === "map") return this.drawLevels(canvas);
     const { agents } = this.status;
     const friends = agents
       .filter((one) => one.state !== "idle")
       .map((one) => ({ color: colorOf(one), works: one.state === "working" }));
-    const title = this.mode === "title";
+    const title = this.mode === "title" || this.mode === "keys";
     const flies = this.mode === "fly" || this.mode === "count";
     // Between two steps it is shown where it is by now: so it moves evenly.
     const moves = title || this.mode === "fly" || this.mode === "won";
     const rest = moves && this.scene.still <= 0 ? this.rest : 0;
-    this.scene.draw(canvas, this.flight, title ? this.balloon : this.flown, friends, flies, rest);
+    this.scene.draw(canvas, this.flight, title ? undefined : this.flown, title ? [] : friends, flies, rest);
+    if (title) canvas.clearText();
     if (!title) drawTop(canvas, this.flight, this.clock);
     if (!title && this.mode !== "over" && this.mode !== "won") {
       drawArms(canvas, this.flight);
       if (this.scene.dark > 0.45 && this.mode === "fly" && Math.floor(this.clock * 5) % 2 === 0) drawAlarm(canvas, this.flight);
     }
-    drawAgents(canvas, agents);
+    drawAgents(canvas, agents, flies);
     this.drawOver(canvas);
     if (this.unsaved && !flies) canvas.center(canvas.rows - 2, "  Your progress could not be saved  ", { back: 0x8a2f3a, bold: true });
   }
@@ -494,15 +532,18 @@ export class Game {
     switch (this.mode) {
       case "title":
         return drawTitle(canvas, progress, this.balloon, this.clock);
+      case "keys":
+        canvas.each((color) => shade(color, 0.5));
+        return drawControls(canvas);
       case "won":
-        if (passed > 1) panel(canvas, arrivalLines(flight, this.ending, progress));
+        if (passed > 1) drawArrival(canvas, flight, this.ending, progress, passed - 1);
         return;
       case "over":
-        if (passed > 0.9) panel(canvas, fallLines(flight, this.ending, progress));
+        if (passed > 0.9) drawFall(canvas, flight, this.ending, progress, passed - 0.9);
         return;
       case "pause":
         canvas.each((color) => shade(mix(color, grey(color), 0.7), 0.5));
-        return panel(canvas, pauseLines(this.pause, this.status, Math.min(52, canvas.columns - 12)));
+        return drawPause(canvas, this.pause, this.status);
       case "pick": {
         const has = this.gains ? progress.upgrades : flight.upgrades;
         return drawOffers(canvas, { title: this.invites, offers: this.offers, marked: this.marked, has: (id) => has[id] ?? 0, ready: passed >= 0.7 }, this.clock);
@@ -514,14 +555,10 @@ export class Game {
     }
   }
 
-  /** The overview: the land of the marked level above, the way below. */
+  /** The overview, over the land of the marked level. */
   private drawLevels(canvas: Canvas): void {
-    const rows = canvas.rows - PANEL;
-    if (this.land?.columns !== canvas.columns || this.land.rows !== rows || this.land.shape !== canvas.shape) this.land = canvas.another(rows);
-    this.scene.draw(this.land, this.flight, undefined, [], false, this.rest);
-    canvas.clearText();
-    canvas.put(this.land);
-    drawMap(canvas, this.progress, this.balloon, this.clock);
+    this.scene.draw(canvas, this.flight, undefined, [], false, this.rest);
+    drawMap(canvas, this.progress, this.balloon, this.postcards, this.clock);
   }
 
   private get invites(): string {
@@ -533,6 +570,11 @@ export class Game {
 
 function anyOf(all: readonly string[]): string {
   return all[Math.floor(Math.random() * all.length)]!;
+}
+
+/** What helps against what ended the flight: said of the thing itself, or of its kind. */
+function tipFor(by: string | undefined, is: string | undefined): string | undefined {
+  return TIPS[is ?? ""] ?? TIPS[by === "goose" ? "bird" : (by ?? "")];
 }
 
 function isTooSmall({ columns, rows }: { columns: number; rows: number }): boolean {
@@ -552,7 +594,9 @@ function drawTooSmall(canvas: Canvas): void {
 function drawCount(canvas: Canvas, count: number): void {
   const number = String(Math.min(3, Math.max(1, Math.ceil(count))));
   const part = count - Math.floor(count);
-  const x = Math.round((canvas.width - widthOf(number) * 2) / 2);
-  const y = Math.round(canvas.height * 0.3 - part * 3);
-  write(canvas, x, y, number, () => mix(0xffffff, GOLD, 1 - part), 0x10182c, 2);
+  const size = canvas.rows < 22 ? 1 : 2;
+  const x = Math.round((canvas.width - widthOf(number) * size) / 2);
+  // Below what is said at the top.
+  const y = Math.round(Math.max(size > 1 ? 19 : 17, canvas.height * 0.32) - part * 3);
+  write(canvas, x, y, number, () => mix(0xffffff, GOLD, 1 - part), 0x10182c, size);
 }

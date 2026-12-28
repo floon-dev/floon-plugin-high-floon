@@ -1,18 +1,12 @@
 // The sky ahead: where the wind blows, what is in the way, and what there is
 // to collect. Made bit by bit, always a little further than can be seen.
-//
-// All is measured in metres: the sky is 64 high, on every screen.
 
 import type { BirdKind, BugKind, PlaneKind } from "./creatures";
-import { BANNERS, levelAt, type Level } from "./levels";
+import { MEDIUM, type Difficulty } from "./difficulty";
+import { BANNERS, levelAt, roundOf, type Level } from "./levels";
 import { between, oneOf, type Random } from "./random";
-
-export const SKY = 64;
-/** How far the balloon reaches from the middle of its envelope. */
-export const UP = 4.2;
-export const DOWN = 8.6;
-/** Where the middle of the envelope can be. */
-export const HIGHEST = SKY - UP - 1;
+import { ruleIn, ruleOf } from "./rules";
+import { around, clamp, DOWN, HANGS, HIGHEST, SKY, UP } from "./space";
 
 /** A stream of wind to ride: it winds through the points. */
 export interface Stream {
@@ -21,10 +15,22 @@ export interface Stream {
   /** Half its width. */
   half: number;
   points: { x: number; y: number }[];
+  /** Metres at its begin in which nothing is in the way. */
+  quiet?: number;
   /** Something special waits in it. */
   moment?: Moment;
 }
-export type Moment = "formation" | "canyon" | "lightning" | "rings" | "bugs";
+export type Moment = "canyon" | "tomb" | "flip" | "cave" | "farm" | "fog" | "gates" | "dock" | "fork" | "climb" | "blackout" | "trains" | "burn";
+/** Those with rock around: how much room there is, how much more above, and how fast it goes. */
+export const HOLLOWS: { readonly [moment in Moment]?: { room: number; less: number; more: number; rush: number } } = {
+  canyon: { room: 7, less: 2.5, rush: 1.28, more: 0 },
+  tomb: { room: 11, less: 2, rush: 1, more: 5 },
+  cave: { room: 9.5, less: 2, rush: 1.12, more: 3 },
+  // Room for two ways, with rock between them.
+  fork: { room: 20, less: 0, rush: 1.1, more: 0 },
+};
+/** The bars there are, each of one rule. */
+export type BarKind = "barn" | "bale" | "pylon" | "cablecar" | "gate" | "load" | "roller" | "divider" | "gorilla" | "girder" | "bridge" | "walkway" | "chimney" | "umbrella" | "train" | "await" | "rack";
 export type PeakKind = "mountain" | "tower" | "pyramid" | "mesa" | "rock" | "ice";
 
 interface Danger {
@@ -48,11 +54,24 @@ export type Hazard = Danger &
     | { kind: "plane"; is: PlaneKind; text: string }
     // Flies at the balloon, until it is close.
     | { kind: "bug"; is: BugKind; phase: number }
-    // Strikes between two heights as the balloon comes near.
-    | { kind: "bolt"; from: number; to: number }
     // What a boss fires. It stays at the height `until`, where it has one,
     // falls, or follows the balloon.
-    | { kind: "shot"; speed: { x: number; y: number }; until?: number; falls?: number; homes?: boolean }
+    // A `cold` one brings ice, and harms nothing.
+    | { kind: "shot"; speed: { x: number; y: number }; until?: number; falls?: number; homes?: boolean; cold?: boolean; barrel?: boolean }
+    // A stone that comes out of the ceiling as the balloon nears, and `stops`
+    // on the ground, or where it hangs. `falls` is how fast it does.
+    | { kind: "block"; half: number; tall: number; hangs: boolean; stops: number; falls: number }
+    // All across the way, until it was hit by enough flares or a sandbag.
+    | { kind: "wall"; strength: number; speed?: number }
+    // Here the world is missing: only a portal leads past it.
+    | { kind: "void" }
+    // Breaks off so many seconds before the balloon is there.
+    | { kind: "icicle"; sooner: number; falls: number }
+    // Throws a snowball.
+    | { kind: "snowman"; threw?: boolean }
+    // Something solid that its rule moves, with straight sides around its
+    // middle. Only one that is `tough` breaks, and one that `rests` is harmless.
+    | { kind: "bar"; is: BarKind; half: number; tall: number; tough?: number; rests?: boolean; speed?: number; phase?: number; sign?: string; passed?: boolean; home?: { x: number; long: number }; moves?: { from: number; to: number } }
   );
 
 export interface Star {
@@ -74,6 +93,20 @@ export interface Ring {
   x: number;
   y: number;
   taken?: boolean;
+}
+/** Leads from one place to another. */
+export interface Portal {
+  x: number;
+  y: number;
+  to: { x: number; y: number };
+  used?: boolean;
+}
+/** The air over it is warm, up to `high`. */
+export interface Fire {
+  x: number;
+  y: number;
+  high: number;
+  used?: boolean;
 }
 export interface Peak {
   kind: PeakKind;
@@ -101,11 +134,11 @@ export function speedAt(x: number): number {
 /** How long a region is where they never end, and the first one. */
 const REGION = 1700;
 const FIRST = 1500;
-/** How long before its end the special part of a region begins. */
-const SPECIAL = 850;
-/** How much faster it goes through a canyon. */
-const RUSH = 1.28;
 const ROCK = 130;
+/** Between which heights a stream winds. */
+const BOUNDS = [21, 55] as const;
+const UPRIGHT = { up: UP, down: DOWN };
+const TURNED = { up: DOWN, down: UP };
 /** From how far ahead on a new region shows: farther than one sees, in the widest window too. */
 const BORDER = 215;
 
@@ -114,6 +147,7 @@ export interface Start {
   level?: number;
   /** Right before its boss. */
   atBoss?: boolean;
+  difficulty?: Difficulty;
 }
 
 export class Course {
@@ -123,6 +157,14 @@ export class Course {
   gifts: Gift[] = [];
   rings: Ring[] = [];
   peaks: Peak[] = [];
+  portals: Portal[] = [];
+  fires: Fire[] = [];
+  /** Where gravity is turned. */
+  flips: { from: number; to: number }[] = [];
+  /** Where hay lies: whoever comes down there bounces. */
+  hay: { from: number; to: number }[] = [];
+  /** Where warm air rises. */
+  drafts: { from: number; to: number }[] = [];
   /** Up to where it is made. */
   private made = 30;
   private lastY = 38;
@@ -131,27 +173,30 @@ export class Course {
   private lastCoffee = -120;
   private lastDuck = -300;
   private lastRing = 0;
-  /** Which region is being made, and whether its special part is. */
+  lastFire = 0;
+  /** Which region is being made, and how many of its special parts are. */
   region: number;
+  private parts = 0;
   /** Where that begins, and how long it is until the boss. */
   began = 0;
   long: number;
   /** Where the balloon sets off. */
   readonly from: number = 0;
-  private special = false;
   /** Where the sky gets empty for a boss, until `goOn`. */
   arena: number | undefined;
   private readonly bumps: number[];
+  readonly difficulty: Difficulty;
 
-  constructor(private readonly random: Random, private readonly start: Start = {}) {
+  constructor(readonly random: Random, private readonly start: Start = {}) {
     this.bumps = Array.from({ length: 64 }, () => random());
     this.region = start.level ?? 0;
+    this.difficulty = start.difficulty ?? MEDIUM;
     this.long = start.level === undefined ? FIRST : levelAt(start.level).long;
     if (start.atBoss) {
       this.from = this.long - 100;
       this.made = this.from - 60;
-      this.special = true;
-      this.lastMend = this.lastBags = this.lastCoffee = this.lastDuck = this.lastRing = this.from;
+      this.parts = 99;
+      this.lastFire = this.lastMend = this.lastBags = this.lastCoffee = this.lastDuck = this.lastRing = this.from;
     }
   }
 
@@ -172,6 +217,16 @@ export class Course {
     return turnOf(this.effort(x));
   }
 
+  /** The level that is being made. */
+  get level(): Level {
+    return levelAt(this.region);
+  }
+
+  /** How much is in the way: more each time around, when one has all upgrades. */
+  get crowd(): number {
+    return this.level.crowd * this.difficulty.crowd * 1.45 ** roundOf(this.region);
+  }
+
   /** The level whose land is at `x`. */
   levelOf(x: number): Level {
     return levelAt(x < this.began + BORDER && this.region > (this.start.level ?? 0) ? this.region - 1 : this.region);
@@ -182,11 +237,16 @@ export class Course {
     while (this.made < x) this.extend();
     while (this.streams[0] && this.streams[0].to < past) this.streams.shift();
     // Those hit fly along for a while, and are gone once they fell.
-    this.hazards = this.hazards.filter((one) => one.x > past - (one.kind === "plane" ? 60 : 0) && !(one.thrown && one.y < -20));
+    this.hazards = this.hazards.filter((one) => one.x > past - (one.kind === "plane" ? 60 : one.kind === "bar" ? one.half : 0) && !(one.thrown && one.y < -20));
     this.stars = this.stars.filter((one) => one.x > past && !one.taken);
     this.gifts = this.gifts.filter((one) => one.x > past && !one.taken);
     this.rings = this.rings.filter((one) => one.x > past);
     this.peaks = this.peaks.filter((one) => one.x + one.half > past);
+    if (this.portals.length > 0) this.portals = this.portals.filter((one) => one.to.x > past);
+    if (this.fires.length > 0) this.fires = this.fires.filter((one) => one.x > past);
+    if (this.hay.length > 0) this.hay = this.hay.filter((one) => one.to > past);
+    if (this.drafts.length > 0) this.drafts = this.drafts.filter((one) => one.to > past);
+    if (this.flips.length > 0) this.flips = this.flips.filter((one) => one.to > past);
   }
 
   /** How high the ground is. */
@@ -201,33 +261,68 @@ export class Course {
       const side = 1 - Math.abs(x - peak.x) / peak.half;
       if (side > 0) height = Math.max(height, rises(peak, x, side));
     }
-    const canyon = this.canyonAt(x);
-    if (canyon) height = Math.max(height, (canyon.y - DOWN - canyon.room - this.rough(x)) * canyon.part);
+    const hollow = this.hollowAt(x);
+    if (hollow) height = Math.max(height, (hollow.y - DOWN - hollow.room - this.rough(x, hollow.is)) * hollow.part);
     return height;
   }
 
-  /** Where rock hangs into the sky: only in a canyon, else nowhere. */
+  /** Where something hangs into the sky: rock, or the sea; else nowhere. */
   ceiling(x: number): number {
-    const canyon = this.canyonAt(x);
-    if (!canyon) return Infinity;
+    if (this.isTurned(x)) return HANGS;
+    const hollow = this.hollowAt(x);
+    if (!hollow) return Infinity;
     // From above what the highest window shows.
-    return ROCK - (ROCK - (canyon.y + UP + canyon.room + this.rough(x + 400))) * canyon.part;
+    return ROCK - (ROCK - (hollow.y + UP + hollow.room + HOLLOWS[hollow.is]!.more + this.rough(x + 400, hollow.is))) * hollow.part;
+  }
+
+  /** The room between ground and ceiling, all along from `far` before to `far` after `x`. */
+  hallAt(x: number, far: number): { low: number; high: number } {
+    const all = around(x, far);
+    return { low: Math.max(...all.map((at) => this.ground(at))), high: Math.min(...all.map((at) => this.ceiling(at))) };
+  }
+
+  /** Whether one falls up at `x`. */
+  isTurned(x: number): boolean {
+    for (const { from, to } of this.flips) if (x >= from && x < to) return true;
+    return false;
+  }
+
+  /** Whether hay lies at `x`. */
+  isSoft(x: number): boolean {
+    for (const { from, to } of this.hay) if (x >= from && x < to) return true;
+    return false;
+  }
+
+  /** How far the balloon reaches from its middle at `x`: turned, its basket is above. */
+  reachAt(x: number): { up: number; down: number } {
+    return this.isTurned(x) ? TURNED : UPRIGHT;
   }
 
   /** How much faster it goes at `x`. */
   rush(x: number): number {
-    return 1 + (RUSH - 1) * (this.canyonAt(x)?.part ?? 0);
+    const hollow = this.hollowAt(x);
+    return hollow ? 1 + (HOLLOWS[hollow.is]!.rush - 1) * hollow.part : 1;
   }
 
-  private rough(x: number): number {
+  private rough(x: number, is: Moment): number {
+    // Hewn stones, one beside the other.
+    if (is === "tomb") return 1.2 + 1.6 * this.bumps[((Math.floor(x / 7) % 64) + 64) % 64]!;
+    // Washed smooth, for there is little room.
+    if (is === "fork") return 1 + Math.sin(x * 0.31) * 0.7;
     return 1.6 + Math.sin(x * 0.31) * 1.1 + Math.sin(x * 0.83) * 0.5;
   }
 
-  private canyonAt(x: number): { y: number; room: number; part: number } | undefined {
-    const stream = this.streams.find((one) => one.moment === "canyon" && x > one.from && x < one.to);
-    if (!stream) return undefined;
-    const part = clamp(Math.min(x - stream.from - 10, stream.to - x) / 45, 0, 1);
-    return part > 0 ? { y: middle(stream, x), room: 7 - 2.5 * this.hard(x), part } : undefined;
+  /** The rock around `x`: along which height, with how much room, and how far it is closed. */
+  hollowAt(x: number): { is: Moment; y: number; room: number; part: number } | undefined {
+    for (const stream of this.streams) {
+      if (x <= stream.from || x >= stream.to || !stream.moment) continue;
+      const hollow = HOLLOWS[stream.moment];
+      const part = hollow ? clamp(Math.min(x - stream.from - 10, stream.to - x) / 45, 0, 1) : 0;
+      if (!hollow || part === 0) return undefined;
+      const at = stream.moment === "tomb" ? Math.floor(x / 7) * 7 + 3.5 : x;
+      return { is: stream.moment, y: middle(stream, at), room: hollow.room - hollow.less * this.hard(x), part };
+    }
+    return undefined;
   }
 
   /** The middle of the stream at `x`, if one blows there. */
@@ -237,7 +332,7 @@ export class Course {
   }
 
   /** The stream at `x`, or how it goes on from the last or to the next. */
-  private wayAt(x: number): number {
+  wayAt(x: number): number {
     const here = this.streamAt(x);
     if (here) return here.y;
     const next = this.streams.find((one) => one.from > x);
@@ -250,35 +345,45 @@ export class Course {
     const from = this.made;
     const hard = this.hard(from);
     const end = this.began + this.long;
-    const special = end - SPECIAL;
     if (this.arena === undefined && from >= end) this.arena = from;
     const calm = this.arena !== undefined;
-    let moment: Moment | undefined;
-    if (!calm && !this.special && from >= special) {
-      this.special = true;
-      moment = levelAt(this.region).moment;
-    }
-    const speed = speedAt(this.effort(from)) * 1.35 * (moment === "canyon" ? RUSH : 1);
+    const rule = ruleOf(this.level);
+    let next = calm ? undefined : this.partAfter(this.parts);
+    const part = next && from >= next.from ? next : undefined;
+    const moment = part?.is;
+    if (part) next = this.partAfter((this.parts += 1));
+    const speed = speedAt(this.effort(from)) * 1.35 * (moment ? (HOLLOWS[moment]?.rush ?? 1) : 1);
     // It rises and falls no faster than the balloon can follow.
     const climb = 15 + 5 * hard;
-    const points = [{ x: from, y: from < 100 ? 38 : clamp(this.lastY + between(random, -10, 10), 24, 52) }];
+    const [least, most] = ruleIn(moment)?.bounds ?? BOUNDS;
+    const leap = rule?.leaps?.(this, from, moment);
+    const points = [{ x: from, y: leap ?? (from < 100 ? 38 : clamp(this.lastY + between(random, -10, 10), 24, most - 3)) }];
     let x = from;
     let y = points[0]!.y;
-    const stop = calm || moment ? Infinity : this.special ? end : special;
-    for (let count = moment ? 5 : 4 + Math.floor(random() * 4); count > 0 && x < stop; count--) {
+    const stop = part?.to ?? (calm ? Infinity : (next?.from ?? end));
+    for (let count = part ? 40 : Math.min(rule?.bends ?? 9, 4 + Math.floor(random() * 4)); count > 0 && (x < stop || (part && points.length < 4)); count--) {
       const length = between(random, 48, 86);
-      const most = ((climb / speed) * length * 2) / Math.PI;
+      const step = ((climb / speed) * length * 2) / Math.PI;
       // Away from the edge it is at, rather than along it.
       const upwards = random() < (HIGHEST - y) / (HIGHEST - 20);
-      y = clamp(y + (upwards ? 1 : -1) * between(random, most * 0.45, most), 21, 55);
+      y = clamp(y + (upwards ? 1 : -1) * between(random, step * 0.45, step), least, most);
       x += length;
       points.push({ x, y });
     }
     const stream: Stream = { from, to: x, points, half: 7 - 1.8 * hard, moment };
+    if (leap !== undefined) stream.quiet = 60;
     this.streams.push(stream);
     this.fill(stream, calm);
+    rule?.add?.(this, stream, hard, calm);
     this.lastY = y;
     this.made = x + between(random, 26, 48);
+  }
+
+  /** The special part of the region after so many others. */
+  private partAfter(count: number): { is: Moment; from: number; to: number } | undefined {
+    const { parts } = this.level;
+    const part = parts[count];
+    return part && { is: part.is, from: this.began + part.from * this.long, to: this.began + part.to * this.long };
   }
 
   private fill(stream: Stream, calm: boolean): void {
@@ -289,7 +394,8 @@ export class Course {
       const x = between(random, stream.from + 40, stream.to - 20);
       return { x, y: middle(stream, x) };
     };
-    if (stream.to - this.lastMend > 1000) {
+    // Farther apart each time around: with all upgrades a flight would never end.
+    if (stream.to - this.lastMend > 1000 * (1 + 1.5 * roundOf(this.region))) {
       const at = place();
       this.gifts.push({ ...at, holds: "mend" });
       this.lastMend = at.x;
@@ -304,7 +410,7 @@ export class Course {
       this.gifts.push({ ...at, holds: "duck" });
       this.lastDuck = at.x;
     }
-    if (!calm && stream.moment !== "rings" && stream.to - this.lastRing > 330) {
+    if (!calm && stream.to - this.lastRing > 330) {
       const at = place();
       this.rings.push(at);
       this.lastRing = at.x;
@@ -320,7 +426,7 @@ export class Course {
     const { random } = this;
     const blocked: number[] = [];
     let last: string | undefined;
-    for (let x = Math.max(stream.from + 14, 125); x < stream.to - 6; ) {
+    for (let x = Math.max(stream.from + (stream.quiet ?? 14), 125); x < stream.to - 6; ) {
       const hard = this.hard(x);
       const all = this.kindsAt(x);
       const others = all.filter((kind) => kind !== last);
@@ -332,7 +438,7 @@ export class Course {
         last = kind;
         break;
       }
-      x += between(random, 0.75, 1.25) * (60 - 26 * hard - Math.min(12, this.effort(x) / 900)) / levelAt(this.region).crowd;
+      x += between(random, 0.75, 1.25) * (60 - 26 * hard - Math.min(12, this.effort(x) / 900)) / this.crowd;
     }
     return blocked;
   }
@@ -340,51 +446,13 @@ export class Course {
   /** The dangers of a special part. */
   private moments(stream: Stream, moment: Moment): number[] {
     const { random } = this;
-    const blocked: number[] = [];
-    const hard = this.hard(stream.from);
-    const { bird, bug } = levelAt(this.region).flies;
-    if (moment === "formation") {
-      // Wave after wave, above and below, and some right in the way.
-      let above = random() < 0.5;
-      for (let x = stream.from + 60; x < stream.to - 20; x += 62) {
-        const way = this.wayAt(x + 6);
-        const [side, near] = above ? [1, way + UP + 6] : [-1, way - DOWN - 6];
-        for (const [back, out] of [[0, 0], [6, 4.5], [12, 9], [18, 13.5]] as const) {
-          const y = near + side * out;
-          if (y > 12 && y < SKY - 2) this.hazards.push({ kind: "goose", is: bird, x: x + back, y, swing: 0.4, phase: x });
-        }
-        this.hazards.push({ kind: "bug", is: bug, x: x + 34, y: way + between(random, -8, 8), phase: random() * 7 });
-        above = !above;
-      }
-    } else if (moment === "lightning") {
-      const spare = 5.5 - 2.5 * hard;
-      let above = random() < 0.5;
-      for (let x = stream.from + 50; x < stream.to - 10; x += between(random, 30, 40)) {
-        const ways = around(x, 6).map((at) => this.wayAt(at));
-        const bolt = above ? { from: Math.max(...ways) + UP + spare, to: SKY } : { from: 0, to: Math.min(...ways) - DOWN - spare };
-        this.hazards.push({ kind: "bolt", x, y: (bolt.from + bolt.to) / 2, ...bolt });
-        above = random() < 0.25 ? above : !above;
-      }
-    } else if (moment === "rings") {
-      // One ring after the other: as fast as it gets.
-      for (let x = stream.from + 40; x < stream.to - 20; x += 58) this.rings.push({ x, y: this.wayAt(x) });
-      for (let x = stream.from + 110; x < stream.to - 40; x += 116) {
-        const above = random() < 0.5;
-        const y = this.wayAt(x) + (above ? UP + 8 : -DOWN - 8);
-        if (y > 13 && y < SKY - 3) this.hazards.push({ kind: "goose", is: bird, x, y, swing: 0.6, phase: random() * 7 });
-      }
-    } else if (moment === "bugs") {
-      // A swarm: more than one can dodge, and good to shoot at.
-      for (let x = stream.from + 60; x < stream.to - 30; x += 64 - 14 * hard) {
-        for (const side of [-1, 1]) this.hazards.push({ kind: "bug", is: bug, x: x + side * 5, y: clamp(this.wayAt(x) + side * between(random, 5, 12), 18, SKY - 5), phase: random() * 7 });
-      }
-    } else {
-      // The rock is danger enough; bugs come through it.
-      for (let x = stream.from + 120; x < stream.to - 60; x += between(random, 80, 110)) {
-        this.hazards.push({ kind: "bug", is: bug, x, y: this.wayAt(x), phase: random() * 7 });
-      }
+    const own = ruleIn(moment)?.lay;
+    if (own) return own(this, stream, this.hard(stream.from));
+    // The rock is danger enough; bugs come through it.
+    for (let x = stream.from + 120; x < stream.to - 60; x += between(random, 80, 110)) {
+      this.hazards.push({ kind: "bug", is: this.level.flies.bug, x, y: this.wayAt(x), phase: random() * 7 });
     }
-    return blocked;
+    return [];
   }
 
   /** The boss is gone: the next region begins, with danger a little ahead. */
@@ -392,7 +460,8 @@ export class Course {
     this.region += 1;
     this.began = x;
     this.long = REGION;
-    this.special = false;
+    this.parts = 0;
+    this.lastFire = Math.max(this.lastFire, x);
     this.arena = undefined;
     for (const stream of this.streams) if (stream.from > x + 120) this.dangers(stream);
   }
@@ -508,7 +577,7 @@ export class Course {
   }
 
   private isFree(x: number, y: number): boolean {
-    if (this.ground(x) + DOWN + 2 > y) return false;
+    if (this.ground(x) + DOWN + 2 > y || y > this.ceiling(x) - 5) return false;
     return !this.hazards.some((one) => Math.abs(one.x - x) < 16 && Math.abs(one.y - y) < 11);
   }
 
@@ -518,7 +587,7 @@ export class Course {
   }
 }
 
-export type Kind = Exclude<Hazard["kind"], "bolt" | "shot"> | "flock" | "crossing" | "peak" | "bugs";
+export type Kind = Exclude<Hazard["kind"], "shot" | "block" | "wall" | "void" | "icicle" | "snowman" | "bar"> | "flock" | "crossing" | "peak" | "bugs";
 
 /** How high a peak is at `x`, `side` being 0 at its foot and 1 in its middle. */
 function rises({ kind, x: at, height }: Peak, x: number, side: number): number {
@@ -540,12 +609,4 @@ function middle({ points }: Stream, x: number): number {
   const [a, b] = [points[next - 1]!, points[next]!];
   const part = (1 - Math.cos(((x - a.x) / (b.x - a.x)) * Math.PI)) / 2;
   return a.y + (b.y - a.y) * part;
-}
-
-function around(x: number, far: number): number[] {
-  return [x - far, x - far / 2, x, x + far / 2, x + far];
-}
-
-export function clamp(value: number, least: number, most: number): number {
-  return Math.min(most, Math.max(least, value));
 }

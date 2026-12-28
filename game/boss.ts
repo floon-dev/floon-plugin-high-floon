@@ -1,8 +1,12 @@
 // The airships at the end of each level: how they move and what they fire.
 
-import { clamp, SKY, type Hazard } from "./course";
-import { LEVELS, type Attack, type Level } from "./levels";
+import type { Hazard } from "./course";
+import type { Difficulty } from "./difficulty";
+import type { Flight } from "./flight";
+import { type Attack, type Level, roundOf } from "./levels";
 import { between, type Random } from "./random";
+import { ruleOf } from "./rules";
+import { clamp, SKY } from "./space";
 import { STEP } from "./time";
 
 export interface Boss {
@@ -47,17 +51,18 @@ const SHOT = 35;
 export const LOADS = 0.55;
 const FALLS = 42;
 
-export function bossOf({ boss }: Level, region: number, x: number): Boss {
+export function bossOf({ boss }: Level, region: number, x: number, { boss: strong }: Difficulty): Boss {
   // Where the levels come again and again, it is stronger each time.
-  const most = boss.hp + 10 * roundOf(region);
+  const most = Math.round(boss.hp * strong) + 10 * roundOf(region);
   return {
     is: boss, x: x + 150, y: 40, hp: most, most, size: 1, age: 0, until: STAYS, loads: 2.8, fired: 0,
     attack: boss.attacks[0]!, gap: 38, struck: 0,
   };
 }
 
-function roundOf(region: number): number {
-  return Math.floor(region / LEVELS.length);
+/** How long it waits between its shots: less than 1 for faster. */
+export function waitsOf({ is }: Boss, { course }: Flight): number {
+  return is.waits * course.difficulty.waits;
 }
 
 /** Whether it can be seen: one of them comes and goes. */
@@ -67,7 +72,7 @@ export function seen(boss: Boss): number {
 }
 
 /** Moves it by one step; says what it fired. */
-export function moveBoss(boss: Boss, flight: { x: number; y: number; speed: number }, region: number, random: Random): Hazard[] {
+export function moveBoss(boss: Boss, flight: Flight, region: number, random: Random): Hazard[] {
   boss.age += STEP;
   boss.struck = Math.max(0, boss.struck - STEP);
   if (boss.beaten !== undefined) {
@@ -102,7 +107,7 @@ export function moveBoss(boss: Boss, flight: { x: number; y: number; speed: numb
   boss.loads -= STEP;
   if (boss.loads > 0) return [];
   // The weaker it is, the angrier.
-  const angry = (1 - 0.3 * (1 - boss.hp / boss.most)) * boss.is.waits * 0.9 ** roundOf(region);
+  const angry = (1 - 0.3 * (1 - boss.hp / boss.most)) * waitsOf(boss, flight) * 0.75 ** roundOf(region);
   const from = { x: boss.x - BOSS.x * boss.size, y: boss.y - 1 };
   const nears = SHOT + Math.min(12, region * 1.1);
   const back = flight.speed - nears;
@@ -113,6 +118,8 @@ export function moveBoss(boss: Boss, flight: { x: number; y: number; speed: numb
   boss.fired += 1;
   boss.attack = boss.is.attacks[boss.fired % boss.is.attacks.length]!;
   switch (attack) {
+    case "own":
+      return ruleOf(flight.place)?.strike?.(boss, flight, random) ?? [];
     case "aimed":
       boss.loads = between(random, 0.9, 1.35) * angry;
       // Later there is one more, for whoever only sinks or only rises.

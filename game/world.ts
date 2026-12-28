@@ -2,10 +2,13 @@
 // weather. Colors change by the row, not with what moves: so little is sent.
 
 import { mix, shade, type Canvas, type Color } from "./canvas";
-import { clamp, type Peak } from "./course";
+import type { Peak } from "./course";
 import { drawLandmark, drawProp, sizeOf, widthOfProp } from "./landmarks";
 import type { Level } from "./levels";
 import type { Light } from "./light";
+import { drawTurned } from "./looks/flips";
+import { drawBehind, drawCeiling } from "./looks/hollows";
+import { clamp } from "./space";
 import { chance, disc, puffs, within, type View } from "./view";
 
 /** Metres from one landmark to the next, and from one small thing to the next. */
@@ -36,6 +39,7 @@ export class World {
   drawGround(view: View): void {
     drawGround(view);
     drawProps(view);
+    drawTurned(view);
   }
 
   private drawLayer(view: View, { pace, apart }: { pace: number; apart: number }, now: Level, dip: (color: Color) => Color): void {
@@ -224,6 +228,10 @@ function drawGround(view: View): void {
     const { rows, grass, soil } = paint;
     const tall = course.ground(metre);
     const top = Math.max(0, y(tall));
+    const above = course.ceiling(metre);
+    const inside = above < Infinity ? course.hollowAt(metre) : undefined;
+    const own = inside && (inside.is === "tomb" || inside.is === "cave") ? inside.is : undefined;
+    if (own) drawBehind(view, x, spot, Math.max(0, y(above)), top, own, inside!.part, dip);
     const peak = tall > 8.2 ? course.peaks.find((one) => Math.abs(metre - one.x) < one.half) : undefined;
     if (peak) {
       drawPeak(view, peak, { x, top, column: Math.round((metre - peak.x) * across), soil, grass }, dip);
@@ -238,8 +246,11 @@ function drawGround(view: View): void {
         canvas.set(x, top, grass);
       }
     }
-    const above = course.ceiling(metre);
-    const rock = above < Infinity ? y(above) : -1;
+    const rock = inside ? y(above) : -1;
+    if (own) {
+      if (rock >= 0) drawCeiling(canvas, x, spot, rock, own, view.scale, dip);
+      continue;
+    }
     for (let row = 0; row <= rock; row++) canvas.set(x, row, shade(soil, 0.72 + (rock - row < 3 ? 0.3 : (row + spot) % 7 === 0 ? 0.12 : 0)));
     if (rock >= 0) canvas.set(x, rock, mix(soil, 0xffffff, 0.35));
   }
@@ -307,6 +318,8 @@ function drawProps(view: View): void {
   for (let n = Math.floor(from / SLOT) - 4; n * SLOT < from + wide + 4; n++) {
     const metre = (n + chance(n, 81) * 0.7) * SLOT;
     const level = course.levelOf(metre);
+    // Nothing grows inside a pyramid.
+    if ((course.hollowAt(metre)?.part ?? 0) > 0.2 && level.rule === "tomb") continue;
     const isFree = (room: number) => !course.peaks.some((one) => Math.abs(one.x - metre) < one.half + room);
     if (within(n, SIGNS) === 9) {
       if (isFree(9)) drawSign(view, metre, level.signs[within(Math.floor(n / SIGNS), level.signs.length)]!);
@@ -336,6 +349,9 @@ function drawSign({ canvas, flight, light, x, y }: View, metre: number, text: st
 /** What the air is full of, in front of all. */
 export function drawWeather({ canvas, flight, from, across, time, light }: View): void {
   const { weather } = flight.place;
+  // Under a roof nothing falls.
+  const inside = flight.course.hollowAt(flight.x);
+  if (inside && inside.is !== "canyon") return;
   const { width, height } = canvas;
   const px = from * across;
   const each = (count: number, pace: number, wind: number, falls: number, draw: (x: number, y: number, n: number) => void) => {

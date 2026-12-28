@@ -107,7 +107,9 @@ floon.command("play", async ({ project, pane }) => {
   }
   const at = project ?? now.projects[0]?.id;
   if (!at) throw new Error("Open a project first");
-  const opened = await floon.call("tab.create", { project: at, launch: { type: "run", command: command(), name: "High Floon" } });
+  // With all the room: floon folds its sidebars while the game shows.
+  const launch = { type: "run", command: command(), name: "High Floon", wide: true } as const;
+  const opened = await floon.call("tab.create", { project: at, launch });
   game.pane = opened.pane ?? undefined;
   game.opened = Date.now();
   keep();

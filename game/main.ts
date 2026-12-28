@@ -72,6 +72,8 @@ let heard = 0;
 let looks = 0;
 let rested = false;
 let slow = false;
+/** A key or a click came: what it does is shown at once. */
+let pressed = false;
 let last = performance.now();
 /** When the next picture is due, and how long one takes. */
 let due = last;
@@ -102,8 +104,9 @@ function frame(): void {
   }
   // The terminal is behind: no more until it caught up. And where nothing
   // moves, now and then is enough.
-  const often = game.rests && rested ? 15 : slow ? 2 : 1;
-  if (output.isBehind || looks % often !== 0) return;
+  const often = game.rests && rested ? 15 : game.isCalm ? 3 : slow ? 2 : 1;
+  if (output.isBehind || (looks % often !== 0 && !pressed)) return;
+  pressed = false;
   rested = game.rests;
   game.draw(canvas);
   const drawn = canvas.draw();
@@ -133,7 +136,8 @@ stdin.on("data", (data) => {
     shape = told;
     resized = true;
   }
-  keysIn(read).forEach((key) => game.key(key));
+  pressed = true;
+  keysIn(read).forEach((one) => (typeof one === "string" ? game.key(one) : game.press(one)));
 });
 stdin.on("end", () => leave());
 stdout.on("resize", () => {

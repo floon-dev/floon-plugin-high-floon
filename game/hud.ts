@@ -4,7 +4,9 @@
 import type { Agent } from "../status";
 import { mix, type Canvas, type Color } from "./canvas";
 import { CHAIN, JET, type Flight } from "./flight";
-import { colorOf, darken, DIM, GOLD, NAVY } from "./panel";
+import { CHASERS } from "./levels";
+import { looksOf } from "./looks";
+import { colorOf, darken, DIM, GOLD, NAVY } from "./screens/ui";
 import { cellsIn, grouped } from "./words";
 
 const EMPTY = 0x5a6378;
@@ -51,6 +53,13 @@ export function drawArms(canvas: Canvas, flight: Flight): void {
   show(1, "E", flight.cups, flight.mostCups, "●○", 0xe0b48a);
   show(2, "A", flight.sandbags, flight.mostBags, "◆◇", 0xeccb91);
   if (flight.has("shield") > 0) canvas.text(0, 3, flight.isShielded ? " Shield " : ` Shield ${Math.ceil(flight.shield)} s `, { color: flight.isShielded ? 0x9fe8ff : DIM, back: NAVY });
+  const gauge = looksOf(flight).map((look) => look.gauge?.(flight)).find((one) => one !== undefined);
+  if (gauge) {
+    const { name, says, color, warns = false } = gauge;
+    const words = typeof says === "string" ? says : " ".repeat(10);
+    canvas.text(0, 4, ` ${name} ${words} `, { color: warns ? 0xffffff : mix(color, 0xffffff, 0.35), back: NAVY, bold: warns || typeof says === "string" });
+    if (typeof says === "number") bar(canvas, name.length + 2, 4, 10, Math.round(says * 10), warns ? 0xff8a6b : color, NAVY);
+  }
   const { boss } = flight;
   if (boss && boss.beaten === undefined) {
     const wide = Math.min(30, Math.floor(canvas.columns * 0.28));
@@ -66,13 +75,14 @@ export function drawArms(canvas: Canvas, flight: Flight): void {
   }
 }
 
-/** The storm is close: what helps. */
-export function drawAlarm(canvas: Canvas, { cups }: Flight): void {
-  canvas.text(1, 4, cups > 0 ? " STORM! E: espresso " : " STORM! Into the wind ", { color: 0xffffff, back: 0x8a3fd0, bold: true });
+/** What follows is close: what helps. */
+export function drawAlarm(canvas: Canvas, { cups, place }: Flight): void {
+  const { alarm } = CHASERS[place.chaser ?? "storm"];
+  canvas.text(1, 5, cups > 0 ? ` ${alarm} E: espresso ` : ` ${alarm} Into the wind `, { color: 0xffffff, back: 0x8a3fd0, bold: true });
 }
 
-/** The row at the bottom: what the agents do meanwhile. */
-export function drawAgents(canvas: Canvas, agents: readonly Agent[]): void {
+/** The row at the bottom: what the agents do meanwhile, and in a flight how to stop it. */
+export function drawAgents(canvas: Canvas, agents: readonly Agent[], flies: boolean): void {
   const row = canvas.rows - 1;
   darken(canvas, row);
   let x = 1;
@@ -92,7 +102,7 @@ export function drawAgents(canvas: Canvas, agents: readonly Agent[]): void {
     x += none.length;
   }
   const way = "Space pauses";
-  if (x + way.length + 1 < canvas.columns) canvas.text(canvas.columns - way.length - 1, row, way, { color: DIM });
+  if (flies && x + way.length + 1 < canvas.columns) canvas.text(canvas.columns - way.length - 1, row, way, { color: DIM });
 }
 
 /** Until when each hint shows, in seconds of the flight. */

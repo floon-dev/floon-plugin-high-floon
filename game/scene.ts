@@ -3,12 +3,17 @@
 
 import { drawBalloon, type Balloon } from "./balloons";
 import { mix, type Canvas, type Color } from "./canvas";
-import { clamp, DOWN, SKY } from "./course";
 import type { Flight, Happened } from "./flight";
 import { BUGS } from "./creatures";
+import { CHASERS } from "./levels";
 import { between, lightAt, type Light } from "./light";
+import { looksOf } from "./looks";
+import { drawPortal } from "./looks/flips";
+import { drawFire } from "./looks/ice";
+import { drawDark, drawGlow, drawTorches } from "./looks/tomb";
+import { clamp, DOWN, SKY } from "./space";
 import {
-  drawAura, drawBag, drawBoss, drawChute, drawFlare, drawFriends, drawFront, drawGift, drawHazard, drawRing, drawShield, drawStar, gloomy,
+  drawAura, drawBag, drawBoss, drawChute, drawFlare, drawFriends, drawFront, drawGift, drawGlare, drawHazard, drawRing, drawShield, drawStar, gloomy,
   type Friend,
 } from "./things";
 import { chance, type View } from "./view";
@@ -43,6 +48,8 @@ export class Scene {
   private swing = 0;
   private swinging = 0;
   private fire = 0;
+  /** From 1 as it stands to -1 upside down: gravity is turned. */
+  private turn = 1;
   private lead = 0;
   private time = 0;
   /** Rings that spread from a blast. */
@@ -64,13 +71,14 @@ export class Scene {
     flight.events = [];
     const push = flight.burning ? 1 : 0;
     this.fire += (push - this.fire) * Math.min(1, step * (push ? 26 : 9));
+    this.turn += clamp((flight.turned ? -1 : 1) - this.turn, -step * 7, step * 7);
     // The basket hangs after, and swings.
     this.swinging += (-this.swing * 42 - this.swinging * 3.2 + (flight.speed - 40) * -0.25 + flight.speedUp * 0.12) * step;
     this.swing += this.swinging * step;
     this.lead += ((flight.isRushing ? 1 : flight.gust > 0 ? 0.6 : flight.flow * 0.35) - this.lead) * Math.min(1, step * 2.5);
     this.shaking = Math.max(0, this.shaking - step);
     this.flash = Math.max(0, this.flash - step * 4);
-    const near = flight.over ? 0 : clamp((40 - flight.ahead) / 24, 0, 1);
+    const near = flight.over ? 0 : clamp((40 - flight.ahead + flight.leans(flight.y)) / 24, 0, 1);
     this.dark += (near - this.dark) * Math.min(1, step * 4);
     this.lightning = Math.max(0, this.lightning - step * 5);
     if (Math.random() < step * (0.25 + near * 1.6)) this.lightning = 1;
@@ -135,7 +143,14 @@ export class Scene {
         const small = one.kind === "shot";
         const { color: birds, bug } = flight.course.levelOf(one.x).flies;
         const bugs = BUGS[bug].colors["#"]!;
-        const colors = one.kind === "bug" ? [bugs, mix(bugs, 0xffffff, 0.5), 0xff5a7a] : one.kind === "goose" ? [birds, mix(birds, 0xffffff, 0.6), 0xffffff] : [0xffb03c, 0xffe9a0, 0xff5a3c, 0xcfd6e6];
+        const stone = one.kind === "wall" || one.kind === "block";
+        const ice = one.kind === "icicle" || one.kind === "snowman";
+        const colors = stone ? [0xc79a56, 0x8a6434, 0xffd9a0] : ice ? [0xffffff, 0xbfe6fa, 0x8fd0f0] : one.kind === "bug" ? [bugs, mix(bugs, 0xffffff, 0.5), 0xff5a7a] : one.kind === "goose" ? [birds, mix(birds, 0xffffff, 0.6), 0xffffff] : [0xffb03c, 0xffe9a0, 0xff5a3c, 0xcfd6e6];
+        if (one.kind === "wall") {
+          // It falls to pieces all along.
+          for (const up of [-14, -7, 7, 14]) this.burst(one.x, one.y + up, 14, colors, 34, 60, true);
+          this.shaking = 0.35;
+        }
         this.burst(one.x, one.y, small ? 7 : 22, colors, small ? 22 : 40, 30, !small);
         if (small) break;
         this.rise(one.chain > 1 ? `+${one.points} ×${one.chain}` : `+${one.points}`, one.x, one.y, GOLD);
@@ -157,7 +172,7 @@ export class Scene {
         this.shaking = 0.5;
         this.flash = 1;
         this.still = 0.08;
-        if (one.by === "front") this.say("The storm has you! E: espresso", 0xc9b8ff, 1.8);
+        if (one.by === "front") this.say(`${CHASERS[flight.place.chaser ?? "storm"].has} E: espresso`, 0xc9b8ff, 1.8);
         break;
       case "boss":
         this.say(`★  High floon: ${one.name}  ★`, 0xff7b6b, 2.4);
@@ -192,7 +207,44 @@ export class Scene {
         this.burst(one.x, one.y, 14, [0x4fe0ff, 0xffffff], 34, 0);
         break;
       case "moment":
-        this.say({ formation: "!  Formation ahead  !", canyon: "!  Into the canyon  !", lightning: "!  Lightning  !", rings: "!  Hot reload: through the rings  !", bugs: "!  Bug bash: fire at will  !" }[one.moment], 0xffc56b, 1.8);
+        this.say({ canyon: "!  Into the canyon  !", tomb: "!  Into the pyramid: your burner is the light  !", flip: "!  Gravity turns: now W pushes you down  !", cave: "!  Into the ice: icicles fall  !", farm: "!  Low over the farm  !", fog: "!  Fog: fire to see  !", gates: "!  Mind your brackets  !", dock: "!  Heavy loads ahead  !", fork: "!  The way forks  !", climb: "!  Up between the towers  !", blackout: "!  Power cut  !", trains: "!  Stand clear of the rails  !", burn: "!  Prod is on fire  !" }[one.moment], 0xffc56b, 1.8);
+        break;
+      case "tells":
+        this.say(one.text, 0x9fe8ff, 2.6);
+        break;
+      case "warns":
+        this.say(one.text, 0xffc56b, 2);
+        break;
+      case "says":
+        this.rise(one.text, one.x + 5, one.y, 0x9cf0b0);
+        break;
+      case "bounces":
+        this.burst(one.x, one.y, 16, [0xffe59a, 0xe9c35a, 0xc99a3a], 26, 50);
+        this.rise("Boing!", one.x + 5, one.y + 12, 0xffe59a);
+        break;
+      case "turn":
+        this.flash = 0.35;
+        this.burst(flight.x, flight.middle, 18, one.turned ? [0xc06bff, 0xffffff] : [0x6bffc0, 0xffffff], 34, 0, true);
+        break;
+      case "portal":
+        this.flash = 0.6;
+        // What is seen moves along with the balloon: nothing of before is here.
+        this.bits = [];
+        this.rings.push({ x: flight.x, y: flight.middle, size: 14, left: 0.4 });
+        this.burst(flight.x, flight.middle, 26, [0xff9a2e, 0xffffff, 0x3fa8ff], 44, 0, true);
+        break;
+      case "frozen":
+        this.burst(one.x, one.y, 18, [0xffffff, 0xbfe6fa], 30, 30, true);
+        this.rise("Ice!", one.x + 5, one.y + 6, 0xbfe6fa);
+        this.shaking = 0.15;
+        break;
+      case "melted":
+        this.burst(one.x, one.y - 2, 20, [0x9fe0ff, 0xffffff, 0xffb84a], 28, 50);
+        this.rise("Melted!", one.x + 5, one.y + 7, 0xffc46b);
+        break;
+      case "lands":
+        this.burst(one.x, one.y, one.kind === "block" ? 14 : 10, one.kind === "block" ? [0xc79a56, 0xe8c88a] : [0xffffff, 0xbfe6fa], 24, 40);
+        if (one.kind === "block") this.shaking = Math.max(this.shaking, 0.16);
         break;
       case "wind":
         if (flight.time < 45) this.rise("In the wind", flight.x + 5, flight.y + 7, 0xbfefff);
@@ -246,7 +298,7 @@ export class Scene {
     const now = flight.x + flight.speed * rest;
     const px = Math.round(now * across) - place;
     const view: View = {
-      canvas, scale, across, from: px / across, wide, light: gloomy(this.lightOf(flight), this.dark), time: this.time, flight, rest,
+      canvas, scale, across, from: px / across, wide, light: gloomy(this.lightOf(flight), this.dark, CHASERS[flight.place.chaser ?? "storm"].tints), time: this.time, flight, rest,
       x: (at) => Math.round(at * across) - px,
       near: (at, speed) => place + Math.round((at + speed * rest - now) * across),
       y: (at) => Math.round(canvas.height - 1 - at * scale),
@@ -256,11 +308,24 @@ export class Scene {
     this.drawRush(view);
     this.world.drawGround(view);
     if (!balloon) return drawWeather(view);
-    for (const ring of flight.course.rings) drawRing(view, ring);
-    for (const one of flight.course.hazards) drawHazard(view, one);
-    for (const star of flight.course.stars) if (!star.taken) drawStar(view, star.x, star.y, star.big);
-    for (const gift of flight.course.gifts) if (!gift.taken) drawGift(view, gift);
-    if (flight.boss) drawBoss(view, flight.boss);
+    const { course, boss } = flight;
+    const looks = looksOf(flight);
+    for (const look of looks) look.behind?.(view);
+    for (const fire of course.fires) drawFire(view, fire);
+    for (const portal of course.portals) drawPortal(view, portal);
+    for (const ring of course.rings) drawRing(view, ring);
+    for (const one of course.hazards) drawHazard(view, one);
+    if (flight.place.rule === "tomb") {
+      if (boss) drawBoss(view, boss);
+      drawDark(view, this.fire);
+      drawTorches(view);
+      for (const one of course.hazards) drawGlow(view, one);
+      if (boss) drawGlare(view, boss);
+    }
+    for (const look of looks) look.over?.(view);
+    for (const star of course.stars) if (!star.taken) drawStar(view, star.x, star.y, star.big);
+    for (const gift of course.gifts) if (!gift.taken) drawGift(view, gift);
+    if (boss && flight.place.rule !== "tomb") drawBoss(view, boss);
     for (const flare of flight.flares) drawFlare(view, flare.x, flare.y);
     for (const bag of flight.bags) drawBag(view, bag);
     this.drawBits(view);
@@ -336,7 +401,7 @@ export class Scene {
       if (flight.isRushing) drawAura(view);
       drawBalloon(canvas, near(flight.x, flight.speed), y(flight.y + flight.speedUp * rest), balloon, {
         ...pose, swing: clamp(this.swing, -2.2, 2.2), fire: this.fire, part: blinks ? 0.35 : 1,
-        patches: flight.most - flight.lives, lean: flight.isRushing ? 0.9 : flight.flow * 0.35,
+        turn: this.turn, frost: flight.ice, patches: flight.most - flight.lives, lean: flight.isRushing ? 0.9 : flight.flow * 0.35,
       });
       if (flight.isShielded) drawShield(view);
       return;
@@ -359,16 +424,23 @@ export class Scene {
   }
 
   private drawNotes({ canvas, x, y }: View): void {
+    const taken: { row: number; from: number; to: number }[] = [];
     for (const { text, color, left, at } of this.notes) {
       if (at) {
         const column = x(at.x) - Math.floor(text.length / 2);
         if (column + text.length < 0) continue;
-        const row = Math.floor(y(at.y + (0.8 - left) * 12) / 2);
+        const from = Math.max(0, Math.min(column, canvas.columns - text.length));
+        const to = from + text.length;
+        // Where another one is already, it goes below that.
+        let row = Math.max(1, Math.floor(y(at.y + (0.8 - left) * 12) / 2));
+        while (taken.some((one) => one.row === row && one.from <= to && from <= one.to)) row++;
+        taken.push({ row, from, to });
         // Readable over a star too.
-        canvas.text(Math.min(column, canvas.columns - text.length), Math.max(1, row), text, { color, back: 0x1b2540, bold: true });
+        canvas.text(from, row, text, { color, back: 0x1b2540, bold: true });
       } else {
-        const back = mix(canvas.get(Math.floor(canvas.width / 2), Math.floor(canvas.height * 0.2)), 0x000000, 0.5);
-        canvas.center(Math.max(2, Math.floor(canvas.rows * 0.2)), `  ${text}  `, { color, back, bold: true });
+        const back = mix(canvas.get(Math.floor(canvas.width / 2), Math.floor(canvas.height * 0.2)), 0x0a1020, 0.75);
+        // Below what stands at the left, where the window is small.
+        canvas.center(Math.max(6, Math.floor(canvas.rows * 0.2)), `  ${text}  `, { color, back, bold: true });
       }
     }
   }

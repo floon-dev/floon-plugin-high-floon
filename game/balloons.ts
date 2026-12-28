@@ -84,14 +84,19 @@ interface Pose {
   patches?: number;
   /** Stretched by the wind. */
   lean?: number;
+  /** 1 as it stands, -1 upside down, and between them while it turns. */
+  turn?: number;
+  /** From 0 to 1: how much ice is on it. */
+  frost?: number;
 }
 
 /** Draws a balloon with the middle of its envelope at a pixel. */
 export function drawBalloon(canvas: Canvas, x: number, y: number, { color }: Balloon, pose: Pose): void {
-  const { scale, time, swing = 0, fire = 0, night = 0, part = 1, patches = 0, lean = 0 } = pose;
+  const { scale, time, swing = 0, fire = 0, night = 0, part = 1, patches = 0, lean = 0, turn = 1, frost = 0 } = pose;
   const size = 4.2 * scale;
   const tall = 5.7 * scale;
   const bottom = Math.round(tall);
+  const at = (down: number) => Math.round(y + down * turn);
   for (let row = -Math.round(size); row <= bottom; row++) {
     const down = row / size;
     // Round above, and narrower towards the mouth below.
@@ -109,29 +114,35 @@ export function drawBalloon(canvas: Canvas, x: number, y: number, { color }: Bal
       cloth = shade(cloth, sun * dark);
       // Lit from within by its fire.
       const glow = fire * Math.max(0, 0.3 + 0.7 * night) * Math.max(0, 1 - Math.hypot(across, (down - 1.2) * 0.7));
-      canvas.set(Math.round(x + column + shift), Math.round(y + row), mix(cloth, 0xffd27a, glow), part);
+      // Ice comes from above and from the edges.
+      if (frost > 0 && frost * 1.5 - (down + 1) * 0.45 > Math.abs(Math.sin(column * 12.9 + row * 7.3))) cloth = mix(cloth, 0xe8f7ff, 0.8);
+      canvas.set(Math.round(x + column + shift), at(row), mix(cloth, 0xffd27a, glow), part);
     }
   }
-  const below = Math.round(y + bottom);
   const basket = Math.max(1, Math.round(1.1 * scale * canvas.shape));
   const ropes = Math.max(1, Math.round(1.1 * scale));
   const hang = Math.round(x + swing * scale - lean * scale);
   for (let row = 1; row <= ropes; row++) {
-    const at = Math.round(x + (hang - x) * (row / ropes));
-    canvas.set(at - basket, below + row, 0x4a3a2c, 0.8 * part);
-    canvas.set(at + basket, below + row, 0x4a3a2c, 0.8 * part);
+    const middle = Math.round(x + (hang - x) * (row / ropes));
+    canvas.set(middle - basket, at(bottom + row), 0x4a3a2c, 0.8 * part);
+    canvas.set(middle + basket, at(bottom + row), 0x4a3a2c, 0.8 * part);
   }
   if (fire > 0.05) {
     const flicker = Math.sin(time * 47) > 0 ? 1 : 0;
-    canvas.set(hang, below + 1, 0xffe9a0, part);
-    canvas.set(hang, below, mix(0xffb03c, 0xfff3b0, flicker), fire * part);
-    canvas.set(hang, below - 1, 0xff9a2e, fire * 0.8 * part);
-    if (flicker) canvas.set(hang, below - 2, 0xff8a2e, fire * 0.5 * part);
+    canvas.set(hang, at(bottom + 1), 0xffe9a0, part);
+    canvas.set(hang, at(bottom), mix(0xffb03c, 0xfff3b0, flicker), fire * part);
+    canvas.set(hang, at(bottom - 1), 0xff9a2e, fire * 0.8 * part);
+    if (flicker) canvas.set(hang, at(bottom - 2), 0xff8a2e, fire * 0.5 * part);
   }
-  for (let row = 1; row <= Math.max(2, Math.round(1.7 * scale)); row++) {
+  const deep = Math.max(2, Math.round(1.7 * scale));
+  for (let row = 1; row <= deep; row++) {
     for (let column = -basket; column <= basket; column++) {
       const straw = row === 1 ? 0xd9a05b : (row + column) % 2 === 0 ? 0xa8703a : 0x8f5c2e;
-      canvas.set(hang + column, below + ropes + row, shade(straw, 1 - night * 0.35), part);
+      canvas.set(hang + column, at(bottom + ropes + row), shade(straw, 1 - night * 0.35), part);
     }
+  }
+  if (frost < 0.35) return;
+  for (let column = -basket; column <= basket; column += 2) {
+    for (let row = 1; row <= Math.round(frost * 3); row++) canvas.set(hang + column, at(bottom + ropes + deep + row), 0xdff4ff, 0.9 * part);
   }
 }

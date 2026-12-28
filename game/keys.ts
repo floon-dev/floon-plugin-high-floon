@@ -7,7 +7,13 @@ const KEYS: Record<string, Key> = {
   "\r": "take", 1: "1", 2: "2", 3: "3", " ": "pause", "\x1b": "back", q: "quit", "\x03": "leave",
   "\x1b[I": "here", "\x1b[O": "away",
 };
-/** The mouse's buttons: the left one rises as long as it is held. */
+/** The left mouse button went down, on this cell. */
+export interface Press {
+  x: number;
+  row: number;
+}
+
+/** The other buttons of the mouse are keys. */
 const BUTTONS: { [button: number]: Key } = { 1: "boost", 2: "right" };
 
 /**
@@ -28,15 +34,15 @@ export function unfinishedIn(read: string): number {
   return /\x1b(?:\[[<\d;?]*|O)$/.exec(read)?.[0].length ?? 0;
 }
 
-/** The keys in what was read; what is unknown is left out. */
-export function keysIn(read: string): Key[] {
-  const keys: Key[] = [];
+/** The keys and clicks in what was read; what is unknown is left out. */
+export function keysIn(read: string): (Key | Press)[] {
+  const keys: (Key | Press)[] = [];
   // Sequences first, else single signs.
-  for (const [sign, , button, end] of read.matchAll(/\x1b\[(<(\d+);\d+;\d+([Mm]))|\x1b\[[\d;?]*[A-Za-z~]|\x1bO[A-Z]|[\s\S]/g)) {
+  for (const [sign, button, x, y, end] of read.matchAll(/\x1b\[<(\d+);(\d+);(\d+)([Mm])|\x1b\[[\d;?]*[A-Za-z~]|\x1bO[A-Z]|[\s\S]/g)) {
     if (button !== undefined) {
       // Not moves, nor the wheel.
       const pressed = BUTTONS[Number(button)];
-      if (Number(button) === 0) keys.push(end === "M" ? "hold" : "release");
+      if (Number(button) === 0) keys.push(end === "M" ? { x: Number(x) - 1, row: Number(y) - 1 } : "release");
       else if (pressed && end === "M") keys.push(pressed);
       continue;
     }

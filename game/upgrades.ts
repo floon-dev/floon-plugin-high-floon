@@ -17,7 +17,7 @@ export const UPGRADES: readonly Upgrade[] = [
   { id: "shield", title: "Shield", says: "Takes a hit, then reloads", most: 1 },
   { id: "bags", title: "More sandbags", says: "Three more to throw", most: 2 },
   { id: "burner", title: "Strong burner", says: "Rise and sink faster", most: 2 },
-  { id: "flares", title: "More flares", says: "One more with each shot", most: 2 },
+  { id: "flares", title: "More flares", says: "One more per shot", most: 2 },
   { id: "heart", title: "Extra life", says: "One heart more", most: 1 },
   { id: "cups", title: "Bigger pot", says: "One more espresso", most: 2 },
 ];

@@ -2,6 +2,7 @@
 // and text over them. Only what changed since the last picture is sent.
 
 import { Bytes, CELL } from "./bytes";
+import type { Key } from "./keys";
 import { cellsIn, cellsOf } from "./words";
 
 /** Red, green and blue, 0xRRGGBB. */
@@ -62,7 +63,19 @@ interface Style {
   bold?: boolean;
 }
 
+/** Cells that can be clicked. */
+export interface Link {
+  x: number;
+  row: number;
+  wide: number;
+  tall: number;
+  /** A key, or which one of several cards it is. */
+  does: Key | number;
+}
+
 export class Canvas {
+  /** What can be clicked in this picture. */
+  readonly links: Link[] = [];
   readonly width: number;
   /** In pixels: twice the rows. */
   readonly height: number;
@@ -120,20 +133,6 @@ export class Canvas {
     this.pixels[at] = part >= 1 ? color : mix(this.pixels[at]!, color, part);
   }
 
-  /** An empty one as wide as this, with fewer rows. */
-  another(rows: number): Canvas {
-    return new Canvas(this.columns, rows, this.shape);
-  }
-
-  /** Shows another one of the same width, from the top on. */
-  put(other: Canvas): void {
-    this.pixels.set(other.pixels);
-    other.signs.forEach((sign, at) => (this.signs[at] = sign));
-    this.colors.set(other.colors);
-    this.backs.set(other.backs);
-    this.bold.set(other.bold);
-  }
-
   /** Paints a whole row. */
   row(y: number, color: Color): void {
     this.pixels.fill(color, y * this.width, (y + 1) * this.width);
@@ -166,6 +165,16 @@ export class Canvas {
       const color = this.pixels[at]!;
       if (color !== last) made = change((last = color));
       this.pixels[at] = made;
+    }
+  }
+
+  /** Lights each pixel by how much `shines` there, from 0 for `dark` to 1. */
+  lit(shines: Float32Array, dark: Color): void {
+    const { pixels } = this;
+    for (let at = 0; at < pixels.length; at++) {
+      // In steps: else the whole picture would be sent for every flicker.
+      const part = Math.round(shines[at]! * 20) / 20;
+      if (part < 1) pixels[at] = mix(dark, pixels[at]!, part);
     }
   }
 
