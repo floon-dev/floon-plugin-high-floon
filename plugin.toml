@@ -1,7 +1,7 @@
 id = "high-floon"
 name = "High Floon"
 description = "Outrun a storm in a balloon while your agents work. It pauses when one needs you"
-version = "0.1.1"
+version = "0.1.2"
 protocol = 3
 main = "main.ts"
 start = "when_used"
