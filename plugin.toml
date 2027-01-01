@@ -1,7 +1,7 @@
 id = "high-floon"
 name = "High Floon"
 description = "Outrun a storm in a balloon while your agents work. It pauses when one needs you"
-version = "0.1.2"
+version = "0.1.3"
 protocol = 3
 main = "main.ts"
 start = "when_used"
@@ -13,7 +13,7 @@ rights = ["workspace.read", "workspace"]
 author = "floon"
 license = "MIT"
 repository = "https://github.com/floon-dev/floon-plugin-high-floon"
-categories = ["agents", "other"]
+categories = ["games"]
 icon = "icon.svg"
 images = ["images/window.png", "images/title.png", "images/needs-you.png", "images/levels.png", "images/tokio.png", "images/friday.png"]
 
